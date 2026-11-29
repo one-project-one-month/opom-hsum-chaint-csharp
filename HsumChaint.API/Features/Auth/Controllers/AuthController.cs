@@ -1,13 +1,11 @@
 using System.Threading.Tasks;
 using HsumChaint.API.Extensions;
-using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Auth;
 using HsumChaint.Domain.Features.Auth.DTOs;
 using HsumChaint.Domain.Features.Auth.ServiceInterfaces;
 using HsumChaint.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace HsumChaint.API.Features.Auth.Controllers
 {
@@ -39,17 +37,17 @@ namespace HsumChaint.API.Features.Auth.Controllers
             return result.ToActionResult();
         }
 
-        [HttpPost("register")]
-        public async Task<IActionResult> Register(RegisterRequestDto reqModel, [FromServices] AppDbContext db)
+        [HttpPost("register/monk")]
+        public async Task<IActionResult> RegisterMonk([FromBody] RegisterMonkRequestDto reqModel)
         {
-            var publicRole = await db.Roles.AnyAsync(role => role.Id == reqModel.RoleId && !role.IsDeleted
-                && (role.Name == "User" || role.Name == "Monk" || role.Name == "Donor"));
-            if (!publicRole)
-            {
-                return Forbid();
-            }
+            var registerResponse = await _authService.RegisterMonk(reqModel);
+            return registerResponse.ToActionResult();
+        }
 
-            var registerResponse = await _authService.Register(reqModel);
+        [HttpPost("register/donor")]
+        public async Task<IActionResult> RegisterDonor([FromBody] RegisterDonorRequestDto reqModel)
+        {
+            var registerResponse = await _authService.RegisterDonor(reqModel);
             return registerResponse.ToActionResult();
         }
         #endregion
@@ -136,7 +134,7 @@ namespace HsumChaint.API.Features.Auth.Controllers
         #region ChangePassword
         [Authorize]
         [HttpPost("change-password/request-otp")]
-        public async Task<IActionResult> RequestChangePasswordOtp([FromServices] AppDbContext db)
+        public async Task<IActionResult> RequestChangePasswordOtp()
         {
             var userId = User.GetCurrentUserId();
             if (!userId.HasValue)
@@ -144,18 +142,7 @@ namespace HsumChaint.API.Features.Auth.Controllers
                 return Unauthorized();
             }
 
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId.Value && u.IsDeleted == false);
-            if (user == null || string.IsNullOrWhiteSpace(user.Email))
-            {
-                return BadRequest("User does not have an active registered email address.");
-            }
-
-            var result = await _otpService.Request(new RequestOtpDto
-            {
-                Destination = user.Email,
-                Channel = OtpChannels.Email,
-                Purpose = OtpPurposes.ChangePassword
-            });
+            var result = await _otpService.RequestChangePasswordOtp(userId.Value);
             return result.ToActionResult();
         }
 
