@@ -139,6 +139,37 @@ namespace HsumChaint.Domain.Features.Auth.Services
         }
         #endregion
 
+        #region Request Change Password OTP
+
+        /// <inheritdoc />
+        public async Task<Result<OtpResponseDto>> RequestChangePasswordOtp(int userId)
+        {
+            try
+            {
+                var user = await _context.Users
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(u => u.Id == userId && u.IsDeleted == false);
+
+                if (user is null || string.IsNullOrWhiteSpace(user.Email))
+                {
+                    return Result<OtpResponseDto>.Failure("User does not have an active registered email address.");
+                }
+
+                return await Request(new RequestOtpDto
+                {
+                    Destination = user.Email,
+                    Channel = OtpChannels.Email,
+                    Purpose = OtpPurposes.ChangePassword
+                });
+            }
+            catch (Exception ex)
+            {
+                return Result<OtpResponseDto>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
+            }
+        }
+
+        #endregion
+
         #region Verify OTP
         public async Task<Result> Verify(VerifyOtpDto request)
         {

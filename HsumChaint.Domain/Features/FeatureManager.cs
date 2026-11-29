@@ -3,6 +3,7 @@ using HsumChaint.Database.Models;
 using HsumChaint.Domain.Configuration;
 using HsumChaint.Domain.Features.Auth.ServiceInterfaces;
 using HsumChaint.Domain.Features.Auth.Services;
+using HsumChaint.Domain.Features.Auth.Validation;
 using HsumChaint.Domain.Features.Donation.ServiceInterfaces;
 using HsumChaint.Domain.Features.Donation.Services;
 using HsumChaint.Domain.Features.Monastery.ServiceInterfaces;
@@ -39,6 +40,7 @@ public static class FeatureManager
         builder.Services.AddMediatR(configuration =>
             configuration.RegisterServicesFromAssembly(typeof(FeatureManager).Assembly));
 
+        builder.Services.AddScoped<AuthValidationPolicy>();
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddScoped<ILoginModeService, LoginModeService>();
         builder.Services.AddScoped<IOtpService, OtpService>();
