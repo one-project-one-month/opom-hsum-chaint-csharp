@@ -45,7 +45,8 @@ public class NotificationServiceTests
             It.IsAny<string>(),
             It.IsAny<string?>(),
             It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, string>>()), Times.Never);
+            It.IsAny<IReadOnlyDictionary<string, string>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

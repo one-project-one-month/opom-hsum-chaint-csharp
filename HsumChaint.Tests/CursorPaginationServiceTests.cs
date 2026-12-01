@@ -3,12 +3,12 @@ using HsumChaint.Domain.Features.Donation.DTOs;
 using HsumChaint.Domain.Features.Donation.Services;
 using HsumChaint.Domain.Features.Monastery.DTOs;
 using HsumChaint.Domain.Features.Monastery.Services;
-using HsumChaint.Domain.Features.Notification.Providers;
 using HsumChaint.Domain.Features.User.DTOs;
 using HsumChaint.Domain.Features.User.Services;
 using HsumChaint.Shared;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -47,7 +47,7 @@ public class CursorPaginationServiceTests
         });
         await db.SaveChangesAsync();
 
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
 
         // 1. First page: LastId is null, PageSize = 5
         var first = await service.GetMonasteriesFeed(new CursorPaginationRequest { LastId = null, PageSize = 5 });
@@ -96,7 +96,7 @@ public class CursorPaginationServiceTests
         }
         await db.SaveChangesAsync();
 
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
 
         // Search for "Yangon" -> IDs 2, 4, 6
         var first = await service.SearchMonasteriesFeed(new SearchMonasteriesFeedRequestDto
@@ -145,7 +145,7 @@ public class CursorPaginationServiceTests
         }
         await db.SaveChangesAsync();
 
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
 
         var first = await service.GetMyMonasteriesFeed(1, new CursorPaginationRequest { LastId = null, PageSize = 2 });
         Assert.True(first.IsSuccess);
@@ -179,7 +179,7 @@ public class CursorPaginationServiceTests
         }
         await db.SaveChangesAsync();
 
-        var service = new DonationService(db, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(db, Mock.Of<IPublisher>());
 
         var first = await service.GetDonationsFeed(1, new DonationFeedQueryDto
         {
@@ -344,7 +344,7 @@ public class CursorPaginationServiceTests
         }
         await db.SaveChangesAsync();
 
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
 
         // Act
         var first = await service.GetMembersFeed(101, 10, new CursorPaginationRequest { LastId = null, PageSize = 2 });

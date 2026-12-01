@@ -1,9 +1,10 @@
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Donation.DTOs;
+using HsumChaint.Domain.Features.Donation.Events;
 using HsumChaint.Domain.Features.Donation.Services;
-using HsumChaint.Domain.Features.Notification.Providers;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -27,7 +28,8 @@ public class DonationServiceTests
         var reviewPerm = db.SpacePermissions.Single(p => p.Name == SpacePermissions.DonationReview);
         db.SpaceRolePermissions.Add(new SpaceRolePermission { SpaceRoleId = 20, SpacePermissionId = reviewPerm.Id, SpaceRole = spaceRole, SpacePermission = reviewPerm });
         await db.SaveChangesAsync();
-        var service = new DonationService(db, Mock.Of<IFirebaseNotificationProvider>());
+        var publisher = new Mock<IPublisher>();
+        var service = new DonationService(db, publisher.Object);
         Assert.True((await service.ReviewDonation(2, 100, new() { Status = DonationStatus.Accepted })).IsSuccess);
         var schedule = new ScheduleDonationRequestDto { PickupTime = DateTime.UtcNow.AddDays(1) };
         Assert.False((await service.ScheduleDonation(2, 100, schedule)).IsSuccess);
@@ -39,7 +41,11 @@ public class DonationServiceTests
         await db.SaveChangesAsync();
         Assert.False((await service.ReviewDonation(2, 101, new() { Status = DonationStatus.Accepted })).IsSuccess);
         await service.RequestDonation(3, new() { MonasterySpaceId = 10, DonationType = DonationType.Food, Quantity = 1 });
-        Assert.Contains(db.Notifications, n => n.UserId == 2 && n.Message == "A new donation request is waiting for review.");
+        publisher.Verify(
+            p => p.Publish(
+                It.Is<DonationRequestedEvent>(e => e.MonasterySpaceId == 10 && e.DonorId == 3 && e.MonthsCount == 1),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
         db.SpacePermissions.Single(p => p.Name == SpacePermissions.DonationReview).IsDeleted = true;
         await db.SaveChangesAsync();
         SeedDonation(db, 200, 10, 3, DonationStatus.PendingReview);
@@ -56,8 +62,8 @@ public class DonationServiceTests
         SeedUser(dbContext, 2, "Donor", "092");
         SeedMonastery(dbContext, 10, 1);
         await dbContext.SaveChangesAsync();
-        var notificationProvider = new Mock<IFirebaseNotificationProvider>();
-        var service = new DonationService(dbContext, notificationProvider.Object);
+        var publisher = new Mock<IPublisher>();
+        var service = new DonationService(dbContext, publisher.Object);
 
         var response = await service.RequestDonation(2, new CreateDonationRequestDto
         {
@@ -71,8 +77,11 @@ public class DonationServiceTests
         Assert.Equal(DonationStatus.PendingReview, response.Data!.Status);
         Assert.Equal(2, response.Data.DonorId);
         Assert.Single(dbContext.DonorLists);
-        Assert.Single(dbContext.Notifications);
-        Assert.Equal(1, dbContext.Notifications.Single().UserId);
+        publisher.Verify(
+            p => p.Publish(
+                It.Is<DonationRequestedEvent>(e => e.DonationId == response.Data.Id && e.MonasterySpaceId == 10 && e.DonorId == 2 && e.MonthsCount == 1),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -83,7 +92,7 @@ public class DonationServiceTests
         SeedUser(dbContext, 2, "Donor", "092");
         SeedMonastery(dbContext, 10, 1);
         await dbContext.SaveChangesAsync();
-        var service = new DonationService(dbContext, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(dbContext, Mock.Of<IPublisher>());
 
         var response = await service.CreateManualDonation(1, new CreateManualDonationRequestDto
         {
@@ -114,7 +123,7 @@ public class DonationServiceTests
             IsOwner = false
         });
         await dbContext.SaveChangesAsync();
-        var service = new DonationService(dbContext, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(dbContext, Mock.Of<IPublisher>());
 
         var response = await service.CreateManualDonation(2, new CreateManualDonationRequestDto
         {
@@ -137,8 +146,8 @@ public class DonationServiceTests
         SeedMonastery(dbContext, 10, 1);
         SeedDonation(dbContext, 100, 10, 2, DonationStatus.PendingReview);
         await dbContext.SaveChangesAsync();
-        var notificationProvider = new Mock<IFirebaseNotificationProvider>();
-        var service = new DonationService(dbContext, notificationProvider.Object);
+        var publisher = new Mock<IPublisher>();
+        var service = new DonationService(dbContext, publisher.Object);
 
         var response = await service.ReviewDonation(1, 100, new ReviewDonationRequestDto
         {
@@ -149,12 +158,11 @@ public class DonationServiceTests
         Assert.True(response.IsSuccess);
         Assert.Equal(DonationStatus.Accepted, response.Data!.Status);
         Assert.Equal(1, response.Data.ReviewerId);
-        Assert.Single(dbContext.Notifications);
-        notificationProvider.Verify(x => x.SendPushAsync(
-            "fcm-token",
-            "Donation Update",
-            It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, string>>()), Times.Once);
+        publisher.Verify(
+            p => p.Publish(
+                It.Is<DonationStatusChangedEvent>(e => e.DonationId == 100 && e.MonasterySpaceId == 10 && e.DonorId == 2 && e.Status == DonationStatus.Accepted && e.ChangedByUserId == 1),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -174,7 +182,7 @@ public class DonationServiceTests
         });
         SeedDonation(dbContext, 100, 10, 3, DonationStatus.Accepted);
         await dbContext.SaveChangesAsync();
-        var service = new DonationService(dbContext, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(dbContext, Mock.Of<IPublisher>());
         var pickupTime = DateTime.UtcNow.AddDays(1);
 
         var response = await service.ScheduleDonation(2, 100, new ScheduleDonationRequestDto
@@ -196,7 +204,7 @@ public class DonationServiceTests
         SeedMonastery(dbContext, 10, 1);
         SeedDonation(dbContext, 100, 10, 2, DonationStatus.Scheduled);
         await dbContext.SaveChangesAsync();
-        var service = new DonationService(dbContext, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(dbContext, Mock.Of<IPublisher>());
 
         var response = await service.CompleteDonation(1, 100);
 
@@ -213,7 +221,7 @@ public class DonationServiceTests
         dbContext.MonasterySpaces.Add(new MonasterySpace { Id = 10, MonasteryName = "Aung Myae" });
         SeedDonation(dbContext, 100, 10, 2, DonationStatus.PendingReview);
         await dbContext.SaveChangesAsync();
-        var service = new DonationService(dbContext, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(dbContext, Mock.Of<IPublisher>());
 
         var response = await service.CancelDonation(2, 100);
 
@@ -231,8 +239,8 @@ public class DonationServiceTests
         SeedMonastery(db, 10, 1);
         await db.SaveChangesAsync();
 
-        var mockNotification = new Mock<IFirebaseNotificationProvider>();
-        var service = new DonationService(db, mockNotification.Object);
+        var publisher = new Mock<IPublisher>();
+        var service = new DonationService(db, publisher.Object);
 
         var request = new CreateBatchDonationRequestDto
         {
@@ -250,26 +258,22 @@ public class DonationServiceTests
         Assert.True(response.IsSuccess);
         Assert.Equal(3, response.Data!.Count);
         Assert.Equal(3, await db.DonorLists.CountAsync());
-        Assert.Equal(2, await db.Notifications.CountAsync());
-
-        mockNotification.Verify(x => x.SendPushAsync(
-            "fcm-token-a",
-            "Donation Update",
-            It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, string>>()), Times.Once);
-
-        mockNotification.Verify(x => x.SendPushAsync(
-            "fcm-token-b",
-            "Donation Update",
-            It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, string>>()), Times.Once);
+        publisher.Verify(
+            p => p.Publish(It.Is<DonationRecordedEvent>(e => e.DonorId == 2 && e.MonasterySpaceId == 10 && e.RecordedByUserId == 1), It.IsAny<CancellationToken>()),
+            Times.Once);
+        publisher.Verify(
+            p => p.Publish(It.Is<DonationRecordedEvent>(e => e.DonorId == 3 && e.MonasterySpaceId == 10 && e.RecordedByUserId == 1), It.IsAny<CancellationToken>()),
+            Times.Once);
+        publisher.Verify(
+            p => p.Publish(It.IsAny<DonationRecordedEvent>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
     }
 
     [Fact]
     public async Task GetDonationStatuses_ReturnsAllSixStatuses_WithBurmeseLabels()
     {
         await using var db = CreateDbContext();
-        var service = new DonationService(db, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(db, Mock.Of<IPublisher>());
         var response = await service.GetDonationStatuses();
 
         Assert.True(response.IsSuccess);
@@ -290,8 +294,8 @@ public class DonationServiceTests
         SeedDonation(db, 100, 10, 2, DonationStatus.PendingReview);
         await db.SaveChangesAsync();
 
-        var mockNoti = new Mock<IFirebaseNotificationProvider>();
-        var service = new DonationService(db, mockNoti.Object);
+        var publisher = new Mock<IPublisher>();
+        var service = new DonationService(db, publisher.Object);
 
         // Update to Scheduled
         var updateResult = await service.UpdateDonationStatus(1, 100, new UpdateDonationStatusRequestDto
