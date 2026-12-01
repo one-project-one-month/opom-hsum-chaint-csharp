@@ -7,6 +7,6 @@
   },
   "Stage": "development",
   "Firebase": {
-    "CredentialPath": ""
+    "CredentialPath": "Config/hsumchaint-ee016-firebase-adminsdk-fbsvc-47e6258470.json"
   }
 }
