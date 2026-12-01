@@ -8,6 +8,7 @@ using HsumChaint.Domain.Features.Donation.ServiceInterfaces;
 using HsumChaint.Domain.Features.Donation.Services;
 using HsumChaint.Domain.Features.Monastery.ServiceInterfaces;
 using HsumChaint.Domain.Features.Monastery.Services;
+using HsumChaint.Domain.Features.Notification;
 using HsumChaint.Domain.Features.Notification.Providers;
 using HsumChaint.Domain.Features.Notification.ServiceInterfaces;
 using HsumChaint.Domain.Features.Notification.Services;
@@ -38,7 +39,11 @@ public static class FeatureManager
         builder.Services.AddDbContext<AppDbContext>(options =>
             options.UseMySql(connectionString, new MySqlServerVersion(new Version(8, 0, 0))));
         builder.Services.AddMediatR(configuration =>
-            configuration.RegisterServicesFromAssembly(typeof(FeatureManager).Assembly));
+        {
+            configuration.RegisterServicesFromAssembly(typeof(FeatureManager).Assembly);
+            configuration.NotificationPublisherType = typeof(NotificationPublisher);
+        });
+        builder.Services.AddHostedService<DonationReminderWorker>();
 
         builder.Services.AddScoped<AuthValidationPolicy>();
         builder.Services.AddScoped<IAuthService, AuthService>();
