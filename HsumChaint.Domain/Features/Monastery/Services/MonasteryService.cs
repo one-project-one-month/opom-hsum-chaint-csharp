@@ -2,18 +2,27 @@ using HsumChaint.Shared;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Monastery.DTOs;
+using HsumChaint.Domain.Features.Monastery.Events;
 using HsumChaint.Domain.Features.Monastery.ServiceInterfaces;
 using HsumChaint.Domain.Features.RolePermission.DTOs;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
-using NotificationEntity = HsumChaint.Database.Models.Notification;
 using UserEntity = HsumChaint.Database.Models.User;
 
 namespace HsumChaint.Domain.Features.Monastery.Services
 {
-    public class MonasteryService(AppDbContext dbContext) : IMonasteryService
+    public class MonasteryService : IMonasteryService
     {
-        private readonly AppDbContext _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
+        private readonly AppDbContext _dbContext;
+        private readonly IPublisher _publisher;
+
+        /// <summary>Initializes the monastery service.</summary>
+        public MonasteryService(AppDbContext dbContext, IPublisher publisher)
+        {
+            _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
+            _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+        }
 
         private IQueryable<MonasterySpace> ActiveMonasteries => _dbContext.MonasterySpaces.Where(x => !x.IsDeleted);
 
@@ -108,6 +117,7 @@ namespace HsumChaint.Domain.Features.Monastery.Services
 
             monastery.IsDeleted = true;
             await _dbContext.SaveChangesAsync();
+            await _publisher.Publish(new MonasteryDeletedEvent(monasterySpaceId, currentUserId));
 
             return Result<bool>.Success(true, "Monastery deleted successfully.");
         }
@@ -401,8 +411,8 @@ namespace HsumChaint.Domain.Features.Monastery.Services
             };
 
             await _dbContext.Invitations.AddAsync(invitation);
-            await AddNotification(invitedUser.Id, NotificationType.Invitation, "You have a new monastery invitation.");
             await _dbContext.SaveChangesAsync();
+            await _publisher.Publish(new InvitationSentEvent(invitation.Id, monasterySpaceId, invitedUser.Id, currentUserId, request.SpaceRoleId));
 
             return Result<InvitationResponseDto>.Success(MapInvitation(invitation), "Invitation created successfully.");
         }
@@ -453,6 +463,16 @@ namespace HsumChaint.Domain.Features.Monastery.Services
             }
 
             await _dbContext.SaveChangesAsync();
+
+            if (invitation.MonasterySpaceId.HasValue && invitation.InvitedById.HasValue)
+            {
+                await _publisher.Publish(new InvitationRespondedEvent(
+                    invitation.Id,
+                    invitation.MonasterySpaceId.Value,
+                    currentUserId,
+                    invitation.InvitedById.Value,
+                    request.Status == InvitationStatus.Accept));
+            }
 
             return Result<InvitationResponseDto>.Success(MapInvitation(invitation), request.Status == InvitationStatus.Accept
                 ? "Invitation accepted successfully."
@@ -576,6 +596,7 @@ namespace HsumChaint.Domain.Features.Monastery.Services
 
             member.SpaceRoleId = request.SpaceRoleId;
             await _dbContext.SaveChangesAsync();
+            await _publisher.Publish(new MemberRoleChangedEvent(monasterySpaceId, memberUserId, request.SpaceRoleId, currentUserId));
 
             return Result<MonasteryMemberDto>.Success((await GetMemberDtos(monasterySpaceId)).First(x => x.UserId == memberUserId), "Member role updated successfully.");
         }
@@ -603,6 +624,7 @@ namespace HsumChaint.Domain.Features.Monastery.Services
             var dto = (await GetMemberDtos(monasterySpaceId)).First(x => x.UserId == memberUserId);
             _dbContext.MonasteryMembers.Remove(member);
             await _dbContext.SaveChangesAsync();
+            await _publisher.Publish(new MemberRemovedEvent(monasterySpaceId, memberUserId, currentUserId));
 
             return Result<MonasteryMemberDto>.Success(dto, "Member removed successfully.");
         }
@@ -649,19 +671,6 @@ namespace HsumChaint.Domain.Features.Monastery.Services
             }
 
             return null;
-        }
-
-        private async Task AddNotification(int userId, NotificationType type, string message)
-        {
-            await _dbContext.Notifications.AddAsync(new NotificationEntity
-            {
-                UserId = userId,
-                Type = type,
-                Message = message,
-                IsRead = false,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow
-            });
         }
 
         private async Task<bool> HasPermissionTo(int currentUserId, MonasteryMember? member, string permissionName)
