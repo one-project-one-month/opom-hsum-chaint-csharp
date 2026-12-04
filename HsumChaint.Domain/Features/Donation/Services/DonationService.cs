@@ -2,12 +2,12 @@ using HsumChaint.Shared;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Donation.DTOs;
+using HsumChaint.Domain.Features.Donation.Events;
 using HsumChaint.Domain.Features.Donation.ServiceInterfaces;
-using HsumChaint.Domain.Features.Notification.Providers;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using DonationEntity = HsumChaint.Database.Models.DonorList;
-using NotificationEntity = HsumChaint.Database.Models.Notification;
 using UserEntity = HsumChaint.Database.Models.User;
 
 namespace HsumChaint.Domain.Features.Donation.Services
@@ -15,12 +15,13 @@ namespace HsumChaint.Domain.Features.Donation.Services
     public class DonationService : IDonationService
     {
         private readonly AppDbContext _dbContext;
-        private readonly IFirebaseNotificationProvider _notificationProvider;
+        private readonly IPublisher _publisher;
 
-        public DonationService(AppDbContext dbContext, IFirebaseNotificationProvider notificationProvider)
+        /// <summary>Initializes the donation service.</summary>
+        public DonationService(AppDbContext dbContext, IPublisher publisher)
         {
             _dbContext = dbContext;
-            _notificationProvider = notificationProvider;
+            _publisher = publisher;
         }
 
         public async Task<Result<DonationDto>> RequestDonation(int currentUserId, CreateDonationRequestDto request)
@@ -57,7 +58,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             await _dbContext.DonorLists.AddAsync(donation);
             await _dbContext.SaveChangesAsync();
-            await NotifyMonasteryManagers(request.MonasterySpaceId, "A new donation request is waiting for review.", donation.Id);
+            await _publisher.Publish(new DonationRequestedEvent(donation.Id, request.MonasterySpaceId, currentUserId, 1));
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation request submitted successfully.");
         }
@@ -120,7 +121,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             if (donation.DonorId.HasValue)
             {
-                await NotifyUser(donation.DonorId.Value, "Your donation has been recorded by the monastery.", donation.Id);
+                await _publisher.Publish(new DonationRecordedEvent(donation.Id, request.MonasterySpaceId, donation.DonorId.Value, 1, currentUserId));
             }
 
             return Result<DonationDto>.Success(MapDonation(donation), "Manual donation created successfully.");
@@ -316,10 +317,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             donation.Note = request.Note.NormalizeOptionalString() ?? donation.Note;
             await _dbContext.SaveChangesAsync();
 
-            if (donation.DonorId.HasValue)
-            {
-                await NotifyUser(donation.DonorId.Value, $"Your donation was {request.Status.ToString().ToLower()}.", donation.Id);
-            }
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, request.Status, currentUserId));
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation reviewed successfully.");
         }
@@ -354,10 +352,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             donation.Status = DonationStatus.Scheduled.ToString();
             await _dbContext.SaveChangesAsync();
 
-            if (donation.DonorId.HasValue)
-            {
-                await NotifyUser(donation.DonorId.Value, "Your donation pickup/dropoff schedule has been updated.", donation.Id);
-            }
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Scheduled, currentUserId));
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation scheduled successfully.");
         }
@@ -386,10 +381,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             donation.CompletedAt = DateTime.UtcNow;
             await _dbContext.SaveChangesAsync();
 
-            if (donation.DonorId.HasValue)
-            {
-                await NotifyUser(donation.DonorId.Value, "Your donation has been completed.", donation.Id);
-            }
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Completed, currentUserId));
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation completed successfully.");
         }
@@ -417,10 +409,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             donation.Status = DonationStatus.Cancelled.ToString();
             await _dbContext.SaveChangesAsync();
 
-            if (donation.DonorId.HasValue)
-            {
-                await NotifyUser(donation.DonorId.Value, "Your donation has been cancelled.", donation.Id);
-            }
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Cancelled, currentUserId));
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation cancelled successfully.");
         }
@@ -522,50 +511,11 @@ namespace HsumChaint.Domain.Features.Donation.Services
             await _dbContext.DonorLists.AddRangeAsync(entities);
             await _dbContext.SaveChangesAsync();
 
-            // Batch notify donors without running loop DB calls
-            var donorDonations = entities.Where(d => d.DonorId.HasValue).ToList();
-            if (donorDonations.Count > 0)
+            foreach (var donation in entities)
             {
-                var distinctDonorIds = donorDonations.Select(d => d.DonorId!.Value).Distinct().ToList();
-                var activeDonors = await _dbContext.Users.AsNoTracking()
-                    .Where(u => distinctDonorIds.Contains(u.Id) && u.IsDeleted == false)
-                    .ToDictionaryAsync(u => u.Id);
-
-                var batchNotifications = donorDonations
-                    .Where(d => activeDonors.ContainsKey(d.DonorId!.Value))
-                    .Select(d => new NotificationEntity
-                    {
-                        UserId = d.DonorId!.Value,
-                        Type = NotificationType.Donation,
-                        Message = "Your donation has been recorded by the monastery.",
-                        IsRead = false,
-                        IsDeleted = false,
-                        CreatedAt = now
-                    }).ToList();
-
-                await _dbContext.Notifications.AddRangeAsync(batchNotifications);
-                await _dbContext.SaveChangesAsync();
-
-                foreach (var d in donorDonations)
+                if (donation.DonorId.HasValue)
                 {
-                    if (activeDonors.TryGetValue(d.DonorId!.Value, out var donorUser))
-                    {
-                        var normalizedFcmToken = donorUser.FcmToken.NormalizeOptionalString();
-                        if (normalizedFcmToken == null)
-                        {
-                            continue;
-                        }
-
-                        await _notificationProvider.SendPushAsync(
-                            normalizedFcmToken,
-                            "Donation Update",
-                            "Your donation has been recorded by the monastery.",
-                            new Dictionary<string, string>
-                            {
-                                { "donationId", d.Id.ToString() },
-                                { "type", NotificationType.Donation.ToString() }
-                            });
-                    }
+                    await _publisher.Publish(new DonationRecordedEvent(donation.Id, request.MonasterySpaceId, donation.DonorId.Value, 1, currentUserId));
                 }
             }
 
@@ -628,7 +578,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             await _dbContext.DonorLists.AddRangeAsync(entities);
             await _dbContext.SaveChangesAsync();
 
-            await NotifyMonasteryManagers(request.MonasterySpaceId, $"New recurring donation series ({request.MonthsCount} months) submitted for review.", entities[0].Id);
+            await _publisher.Publish(new DonationRequestedEvent(entities[0].Id, request.MonasterySpaceId, currentUserId, request.MonthsCount));
 
             var resultList = entities.Select(MapDonation).ToList();
             return Result<List<DonationDto>>.Success(resultList, $"Recurring donation series of {resultList.Count} donations requested successfully.");
@@ -708,9 +658,9 @@ namespace HsumChaint.Domain.Features.Donation.Services
             await _dbContext.DonorLists.AddRangeAsync(entities);
             await _dbContext.SaveChangesAsync();
 
-            if (donor != null)
+            if (donor is not null)
             {
-                await NotifyUser(donor.Id, $"A recurring donation series ({request.MonthsCount} months) was recorded for you.", entities[0].Id);
+                await _publisher.Publish(new DonationRecordedEvent(entities[0].Id, request.MonasterySpaceId, donor.Id, request.MonthsCount, currentUserId));
             }
 
             var resultList = entities.Select(MapDonation).ToList();
@@ -876,10 +826,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             await _dbContext.SaveChangesAsync();
 
-            if (donation.DonorId.HasValue)
-            {
-                await NotifyUser(donation.DonorId.Value, $"Your donation status was updated to {request.Status}.", donation.Id);
-            }
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, request.Status, currentUserId));
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation status updated successfully.");
         }
@@ -989,67 +936,6 @@ namespace HsumChaint.Domain.Features.Donation.Services
         {
             return await _dbContext.MonasteryMembers
                 .FirstOrDefaultAsync(x => x.UserId == userId && x.MonasterySpaceId == monasterySpaceId);
-        }
-
-        private async Task NotifyMonasteryManagers(int monasterySpaceId, string message, int donationId)
-        {
-            var managerIds = await _dbContext.MonasteryMembers
-                .AsNoTracking()
-                .Where(x => x.MonasterySpaceId == monasterySpaceId
-                    && (x.IsOwner == true || _dbContext.SpaceRolePermissions.Any(srp => srp.SpaceRoleId == x.SpaceRoleId && !srp.IsDeleted && !srp.SpaceRole.IsDeleted && !srp.SpacePermission.IsDeleted && srp.SpacePermission.Name == SpacePermissions.DonationReview)))
-                .Select(x => x.UserId)
-                .Where(x => x.HasValue)
-                .Select(x => x!.Value)
-                .ToListAsync();
-
-            await NotifyUsers(managerIds, message, donationId);
-        }
-
-        private Task NotifyUser(int userId, string message, int donationId) =>
-            NotifyUsers([userId], message, donationId);
-
-        private async Task NotifyUsers(IEnumerable<int> userIds, string message, int donationId)
-        {
-            var distinctUserIds = userIds.Distinct().ToList();
-            if (distinctUserIds.Count == 0) return;
-
-            var users = await _dbContext.Users
-                .AsNoTracking()
-                .Where(x => distinctUserIds.Contains(x.Id) && x.IsDeleted == false)
-                .ToListAsync();
-
-            if (users.Count == 0) return;
-
-            var now = DateTime.UtcNow;
-            var notifications = users.Select(u => new NotificationEntity
-            {
-                UserId = u.Id,
-                Type = NotificationType.Donation,
-                Message = message,
-                IsRead = false,
-                IsDeleted = false,
-                CreatedAt = now
-            }).ToList();
-
-            await _dbContext.Notifications.AddRangeAsync(notifications);
-            await _dbContext.SaveChangesAsync();
-
-            foreach (var user in users)
-            {
-                var normalizedFcmToken = user.FcmToken.NormalizeOptionalString();
-                if (normalizedFcmToken != null)
-                {
-                    await _notificationProvider.SendPushAsync(
-                        normalizedFcmToken,
-                        "Donation Update",
-                        message,
-                        new Dictionary<string, string>
-                        {
-                            { "donationId", donationId.ToString() },
-                            { "type", NotificationType.Donation.ToString() }
-                        });
-                }
-            }
         }
 
         private async Task<bool> CanManageDonations(MonasteryMember? member)

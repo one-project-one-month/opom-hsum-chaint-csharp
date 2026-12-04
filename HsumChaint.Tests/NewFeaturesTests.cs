@@ -7,12 +7,12 @@ using HsumChaint.Domain.Features.Donation.DTOs;
 using HsumChaint.Domain.Features.Donation.Services;
 using HsumChaint.Domain.Features.Monastery.DTOs;
 using HsumChaint.Domain.Features.Monastery.Services;
-using HsumChaint.Domain.Features.Notification.Providers;
 using HsumChaint.Domain.Features.User.DTOs;
 using HsumChaint.Domain.Features.User.Services;
 using HsumChaint.Shared;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -43,7 +43,7 @@ public class NewFeaturesTests
         );
         await db.SaveChangesAsync();
 
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
 
         // 1. All active monasteries (pure listing)
         var resultAll = await service.GetMonasteries(new GetMonasteriesRequestDto { PageNumber = 1, PageSize = 10 });
@@ -288,7 +288,7 @@ public class NewFeaturesTests
     public async Task BatchDonations_CreateManual_InsertsMultipleRecordsAtomically()
     {
         await using var db = CreateDbContext();
-        var mockNotification = new Mock<IFirebaseNotificationProvider>();
+        var mockNotification = new Mock<IPublisher>();
 
         db.Users.Add(new User { Id = 1, Name = "Monk Owner", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false });
         db.MonasterySpaces.Add(new MonasterySpace { Id = 100, MonasteryName = "Test Space", CreatedById = 1 });
@@ -318,7 +318,7 @@ public class NewFeaturesTests
     public async Task RecurringDonations_CreatesCorrectMonthlySeries()
     {
         await using var db = CreateDbContext();
-        var mockNotification = new Mock<IFirebaseNotificationProvider>();
+        var mockNotification = new Mock<IPublisher>();
 
         db.Users.Add(new User { Id = 5, Name = "Devotee U Ba", PhoneNumber = "09555", Password = "pw", RoleId = 3, IsDeleted = false });
         db.MonasterySpaces.Add(new MonasterySpace { Id = 200, MonasteryName = "Forest Monastery", CreatedById = 1 });
@@ -359,7 +359,7 @@ public class NewFeaturesTests
     public async Task DeleteDonation_ActiveDonation_DeletesSuccessfully()
     {
         await using var db = CreateDbContext();
-        var mockNotification = new Mock<IFirebaseNotificationProvider>();
+        var mockNotification = new Mock<IPublisher>();
 
         db.Users.Add(new User { Id = 1, Name = "Monk Owner", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false });
         db.MonasterySpaces.Add(new MonasterySpace { Id = 300, MonasteryName = "Space 300", CreatedById = 1 });
@@ -388,7 +388,7 @@ public class NewFeaturesTests
     public async Task DeleteDonation_CompletedDonation_RejectsDeletion()
     {
         await using var db = CreateDbContext();
-        var mockNotification = new Mock<IFirebaseNotificationProvider>();
+        var mockNotification = new Mock<IPublisher>();
 
         db.Users.Add(new User { Id = 1, Name = "Monk Owner", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false });
         db.MonasterySpaces.Add(new MonasterySpace { Id = 400, MonasteryName = "Space 400", CreatedById = 1 });
@@ -418,7 +418,7 @@ public class NewFeaturesTests
     public async Task MonthlyCalendar_ReturnsGroupedDaysAndTotals()
     {
         await using var db = CreateDbContext();
-        var mockNotification = new Mock<IFirebaseNotificationProvider>();
+        var mockNotification = new Mock<IPublisher>();
 
         db.Users.Add(new User { Id = 1, Name = "Monk Owner", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false });
         db.MonasterySpaces.Add(new MonasterySpace { Id = 500, MonasteryName = "Space 500", CreatedById = 1 });
@@ -499,7 +499,7 @@ public class NewFeaturesTests
     public async Task GetDonations_OrdersAscendingByDefault()
     {
         await using var db = CreateDbContext();
-        var mockNotification = new Mock<IFirebaseNotificationProvider>();
+        var mockNotification = new Mock<IPublisher>();
 
         db.Users.Add(new User { Id = 1, Name = "Monk Owner", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false });
         db.MonasterySpaces.Add(new MonasterySpace { Id = 600, MonasteryName = "Space 600", CreatedById = 1 });

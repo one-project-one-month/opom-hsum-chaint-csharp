@@ -1,12 +1,12 @@
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Donation.Services;
 using HsumChaint.Domain.Features.Monastery.Services;
-using HsumChaint.Domain.Features.Notification.Providers;
 using HsumChaint.Domain.Features.RolePermission.Services;
 using HsumChaint.Domain.Features.User.Services;
 using HsumChaint.Shared;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -81,7 +81,7 @@ public class PaginationServiceTests
         db.DonorLists.Add(new DonorList { Id = 13, DonorId = 2, MonasterySpaceId = 10, CreatedAt = date, StatusValue = DonationStatus.Accepted });
         db.DonorLists.Add(new DonorList { Id = 14, DonorId = 1, MonasterySpaceId = 10, CreatedAt = date, StatusValue = DonationStatus.Rejected });
         await db.SaveChangesAsync();
-        var service = new DonationService(db, Mock.Of<IFirebaseNotificationProvider>());
+        var service = new DonationService(db, Mock.Of<IPublisher>());
         var result = await service.GetDonations(1, new() { PageNumber = 2, PageSize = 5, Status = DonationStatus.Accepted, FromDate = date, ToDate = date });
         Assert.True(result.IsSuccess);
         Assert.Equal(new[] { 6, 7, 8, 9, 10 }, result.Data.Select(d => d.Id));
@@ -105,7 +105,7 @@ public class PaginationServiceTests
             db.MonasteryMembers.Add(new MonasteryMember { Id = id + 12, UserId = id, MonasterySpaceId = 1, SpaceRoleId = SpaceRoles.ViewerId });
         db.MonasterySpaces.Add(new MonasterySpace { Id = 13, MonasteryName = "Other" });
         await db.SaveChangesAsync();
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
         var monasteries = await service.GetMyMonasteries(1, new() { PageNumber = 2 });
         Assert.Equal(new[] { 11, 12 }, monasteries.Data.Select(m => m.Id));
         Assert.Equal(12, monasteries.Pagination.TotalCount);
@@ -148,9 +148,9 @@ public class PaginationServiceTests
         await using var db = Context();
         var request = new PaginationRequest { PageNumber = number, PageSize = size };
         var users = new UserService(db);
-        var monasteries = new MonasteryService(db);
+        var monasteries = new MonasteryService(db, Mock.Of<IPublisher>());
         var roles = new RolePermissionService(db);
-        var donations = new DonationService(db, Mock.Of<IFirebaseNotificationProvider>());
+        var donations = new DonationService(db, Mock.Of<IPublisher>());
         Assert.True((await users.GetAllUsers(request)).IsFailure);
         Assert.True((await users.GetUserInvitationList(1, request)).IsFailure);
         Assert.True((await users.GetInvitedByOtherList(1, request)).IsFailure);

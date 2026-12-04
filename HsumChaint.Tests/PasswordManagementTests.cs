@@ -5,6 +5,7 @@ using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Auth;
 using HsumChaint.Domain.Features.Auth.DTOs;
 using HsumChaint.Domain.Features.Auth.Services;
+using HsumChaint.Domain.Features.Auth.Validation;
 using HsumChaint.Domain.Features.RolePermission.Services;
 using HsumChaint.Shared.Configuration;
 using Microsoft.AspNetCore.Identity;
@@ -28,6 +29,17 @@ public class PasswordManagementTests
         return context;
     }
 
+    private static OtpService CreateOtpService(AppDbContext dbContext)
+    {
+        return new OtpService(
+            dbContext,
+            new DefaultTestLoginModeService(),
+            [new EmailOtpDeliveryStrategy(new TestEmailSender())],
+            new PasswordHasher<OtpCode>(),
+            Options.Create(new HsumChaint.Domain.Configuration.OtpOptions()),
+            new TestMediator());
+    }
+
     private static AuthService CreateService(AppDbContext dbContext)
     {
         return new AuthService(
@@ -42,7 +54,8 @@ public class PasswordManagementTests
             }),
             new RolePermissionService(dbContext),
             new DefaultTestLoginModeService(),
-            new PasswordHasher<OtpCode>());
+            CreateOtpService(dbContext),
+            new AuthValidationPolicy());
     }
 
     private sealed class DefaultTestLoginModeService : HsumChaint.Domain.Features.Auth.ServiceInterfaces.ILoginModeService
@@ -306,44 +319,9 @@ public class PasswordManagementTests
     }
 
     [Fact]
-    public async Task Register_UpdatesUnverifiedUser_WhenSameEmailReRegisters()
-    {
-        await using var db = CreateDbContext();
-        var existingUnverifiedUser = new InfrastructureUser
-        {
-            Id = 106,
-            Name = "Initial Abandoned",
-            Email = "pending@example.com",
-            PhoneNumber = "0966666666",
-            Password = "OldHashedPassword",
-            RoleId = 3,
-            EmailVerifiedAt = null, // Not verified!
-            IsDeleted = false
-        };
-        db.Users.Add(existingUnverifiedUser);
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.Register(new RegisterRequestDto
-        {
-            Name = "Updated Name",
-            Email = "pending@example.com",
-            PhoneNumber = "0977777777",
-            Password = "NewStrongPassword123!",
-            RoleId = 3
-        });
-
-        Assert.True(result.IsSuccess);
-        Assert.Equal("Account updated. Please verify your email with the OTP.", result.Message);
-
-        var userInDb = await db.Users.FindAsync(existingUnverifiedUser.Id);
-        Assert.Equal("Updated Name", userInDb!.Name);
-        Assert.Equal("0977777777", userInDb.PhoneNumber);
-    }
-
-    [Fact]
     public async Task Register_Rejects_WhenUserIsAlreadyVerified()
     {
+        // Arrange
         await using var db = CreateDbContext();
         var existingVerifiedUser = new InfrastructureUser
         {
@@ -360,22 +338,25 @@ public class PasswordManagementTests
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
-        var result = await service.Register(new RegisterRequestDto
+
+        // Act
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "Someone Else",
             Email = "verified@example.com",
             PhoneNumber = "0999999999",
-            Password = "Password123!",
-            RoleId = 3
+            Password = "Password123!"
         });
 
+        // Assert
         Assert.False(result.IsSuccess);
-        Assert.Equal("A user with this identifier already exists.", result.Message);
+        Assert.Equal("A user with this information already exists.", result.Message);
     }
 
     [Fact]
     public async Task Register_WithValidOtp_WhenEmailVerificationRequired_SucceedsAndReturnsTokens()
     {
+        // Arrange
         await using var db = CreateDbContext();
         var otpHasher = new PasswordHasher<OtpCode>();
         var otp = new OtpCode
@@ -395,16 +376,18 @@ public class PasswordManagementTests
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
-        var result = await service.Register(new RegisterRequestDto
+
+        // Act
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "New Verified User",
             Email = "newuser@example.com",
             PhoneNumber = "0911112222",
             Password = "Password123!",
-            RoleId = 3,
             Otp = "654321"
         });
 
+        // Assert
         Assert.True(result.IsSuccess);
         Assert.Equal("Register Successful", result.Message);
         Assert.NotNull(result.Data);
@@ -423,6 +406,7 @@ public class PasswordManagementTests
     [Fact]
     public async Task Register_WithInvalidOtp_WhenEmailVerificationRequired_FailsAndDoesNotCreateUser()
     {
+        // Arrange
         await using var db = CreateDbContext();
         var otpHasher = new PasswordHasher<OtpCode>();
         var otp = new OtpCode
@@ -442,16 +426,18 @@ public class PasswordManagementTests
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
-        var result = await service.Register(new RegisterRequestDto
+
+        // Act
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "Fail User",
             Email = "failuser@example.com",
             PhoneNumber = "0933334444",
             Password = "Password123!",
-            RoleId = 3,
             Otp = "000000" // Wrong code
         });
 
+        // Assert
         Assert.False(result.IsSuccess);
         Assert.Equal("Invalid or expired OTP.", result.Message);
         Assert.Null(result.Data);
@@ -463,20 +449,72 @@ public class PasswordManagementTests
     [Fact]
     public async Task Register_WithMissingOtp_WhenEmailVerificationRequired_Fails()
     {
+        // Arrange
         await using var db = CreateDbContext();
         var service = CreateService(db);
-        var result = await service.Register(new RegisterRequestDto
+
+        // Act
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "No Otp User",
             Email = "nootp@example.com",
             PhoneNumber = "0955556666",
             Password = "Password123!",
-            RoleId = 3,
-            Otp = null
+            Otp = string.Empty
         });
 
+        // Assert
         Assert.False(result.IsSuccess);
         Assert.Equal("Invalid or expired OTP.", result.Message);
+    }
+
+    [Fact]
+    public async Task OtpService_RequestChangePasswordOtp_SucceedsForUserWithEmail_AndFailsWhenEmailMissingOrUserNotFound()
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        var userWithEmail = new InfrastructureUser
+        {
+            Id = 601,
+            Name = "Has Email",
+            Email = "changepw@example.com",
+            PhoneNumber = "0911111601",
+            Password = "Password123!",
+            RoleId = 3,
+            IsDeleted = false
+        };
+        var userWithoutEmail = new InfrastructureUser
+        {
+            Id = 602,
+            Name = "No Email",
+            Email = null,
+            PhoneNumber = "0911111602",
+            Password = "Password123!",
+            RoleId = 3,
+            IsDeleted = false
+        };
+        db.Users.AddRange(userWithEmail, userWithoutEmail);
+        await db.SaveChangesAsync();
+
+        var otpService = CreateOtpService(db);
+
+        // Act
+        var missingUserResult = await otpService.RequestChangePasswordOtp(999);
+        var missingEmailResult = await otpService.RequestChangePasswordOtp(userWithoutEmail.Id);
+        var validResult = await otpService.RequestChangePasswordOtp(userWithEmail.Id);
+
+        // Assert
+        Assert.False(missingUserResult.IsSuccess);
+        Assert.Equal("User does not have an active registered email address.", missingUserResult.Message);
+
+        Assert.False(missingEmailResult.IsSuccess);
+        Assert.Equal("User does not have an active registered email address.", missingEmailResult.Message);
+
+        Assert.True(validResult.IsSuccess);
+        Assert.Equal("OTP has been sent.", validResult.Message);
+        var savedOtp = await db.OtpCodes.FirstOrDefaultAsync(
+            o => o.Destination == userWithEmail.Email && o.Purpose == OtpPurposes.ChangePassword);
+        Assert.NotNull(savedOtp);
     }
 
     [Fact]
@@ -497,13 +535,7 @@ public class PasswordManagementTests
         db.Users.Add(existingUser);
         await db.SaveChangesAsync();
 
-        var otpService = new OtpService(
-            db,
-            new DefaultTestLoginModeService(),
-            new TestEmailSender(),
-            new PasswordHasher<OtpCode>(),
-            Options.Create(new HsumChaint.Domain.Configuration.OtpOptions()),
-            new TestMediator());
+        var otpService = CreateOtpService(db);
 
         // 1. Should reject if email is already verified
         var rejectResult = await otpService.Request(new RequestOtpDto

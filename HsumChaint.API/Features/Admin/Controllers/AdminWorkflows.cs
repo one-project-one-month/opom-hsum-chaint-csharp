@@ -26,7 +26,7 @@ public partial class AdminController
 
     [HttpPost("users")]
     public async Task<IActionResult> CreateUser(AdminCreateUser request, [FromServices] IAuthService service)
-        => (await service.Register(request)).ToActionResult();
+        => (await service.AdminCreateUser(request)).ToActionResult();
 
     [HttpPut("users/{id:int}")]
     public async Task<IActionResult> UpdateUser(int id, UserDto request, [FromServices] IUserService service)
@@ -178,7 +178,7 @@ public class AdminNotification
     [EnumDataType(typeof(NotificationType))] public NotificationType Type { get; set; }
 }
 
-public class AdminCreateUser : RegisterRequestDto
+public class AdminCreateUser : AdminCreateUserRequestDto
 {
-    // Register performs required-field, duplicate-phone and active-role checks.
+    // AdminCreateUser performs required-field, duplicate-identifier, and active-role checks.
 }
