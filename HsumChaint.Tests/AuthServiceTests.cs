@@ -643,6 +643,15 @@ public class AuthServiceTests
 
     private static AuthService CreateService(AppDbContext dbContext)
     {
+        var loginModeService = new LoginModeService(dbContext);
+        var otpService = new OtpService(
+            dbContext,
+            loginModeService,
+            [new EmailOtpDeliveryStrategy(new NoOpEmailSender())],
+            new PasswordHasher<OtpCode>(),
+            Options.Create(new HsumChaint.Domain.Configuration.OtpOptions()),
+            new NoOpMediator());
+
         return new AuthService(
             dbContext,
             new PasswordHasher<InfrastructureUser>(),
@@ -653,9 +662,25 @@ public class AuthServiceTests
                 Key = "ThisisTheSuperSecureKeyForOPOMProjectCalledHsumChaintAndThisKeyNeedsToBeAtLeast64BytesBecuaseItUsesHmacSha512"
             }),
             new RolePermissionService(dbContext),
-            new LoginModeService(dbContext),
-            new PasswordHasher<OtpCode>(),
+            loginModeService,
+            otpService,
             new AuthValidationPolicy());
+    }
+
+    private sealed class NoOpEmailSender : HsumChaint.Domain.Features.Auth.ServiceInterfaces.IEmailSender
+    {
+        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null) => Task.CompletedTask;
+    }
+
+    private sealed class NoOpMediator : MediatR.IMediator
+    {
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : MediatR.INotification => Task.CompletedTask;
+        public Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private static InfrastructureUser CreateUser(string phoneNumber, string password)

@@ -29,6 +29,17 @@ public class PasswordManagementTests
         return context;
     }
 
+    private static OtpService CreateOtpService(AppDbContext dbContext)
+    {
+        return new OtpService(
+            dbContext,
+            new DefaultTestLoginModeService(),
+            [new EmailOtpDeliveryStrategy(new TestEmailSender())],
+            new PasswordHasher<OtpCode>(),
+            Options.Create(new HsumChaint.Domain.Configuration.OtpOptions()),
+            new TestMediator());
+    }
+
     private static AuthService CreateService(AppDbContext dbContext)
     {
         return new AuthService(
@@ -43,7 +54,7 @@ public class PasswordManagementTests
             }),
             new RolePermissionService(dbContext),
             new DefaultTestLoginModeService(),
-            new PasswordHasher<OtpCode>(),
+            CreateOtpService(dbContext),
             new AuthValidationPolicy());
     }
 
@@ -485,13 +496,7 @@ public class PasswordManagementTests
         db.Users.AddRange(userWithEmail, userWithoutEmail);
         await db.SaveChangesAsync();
 
-        var otpService = new OtpService(
-            db,
-            new DefaultTestLoginModeService(),
-            new TestEmailSender(),
-            new PasswordHasher<OtpCode>(),
-            Options.Create(new HsumChaint.Domain.Configuration.OtpOptions()),
-            new TestMediator());
+        var otpService = CreateOtpService(db);
 
         // Act
         var missingUserResult = await otpService.RequestChangePasswordOtp(999);
@@ -530,13 +535,7 @@ public class PasswordManagementTests
         db.Users.Add(existingUser);
         await db.SaveChangesAsync();
 
-        var otpService = new OtpService(
-            db,
-            new DefaultTestLoginModeService(),
-            new TestEmailSender(),
-            new PasswordHasher<OtpCode>(),
-            Options.Create(new HsumChaint.Domain.Configuration.OtpOptions()),
-            new TestMediator());
+        var otpService = CreateOtpService(db);
 
         // 1. Should reject if email is already verified
         var rejectResult = await otpService.Request(new RequestOtpDto
