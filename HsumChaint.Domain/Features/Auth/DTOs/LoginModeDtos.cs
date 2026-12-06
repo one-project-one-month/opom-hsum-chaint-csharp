@@ -57,6 +57,12 @@ namespace HsumChaint.Domain.Features.Auth.DTOs
         }
     }
 
+    /// <summary>
+    /// Public request payload for initiating an OTP without exposing internal channel or purpose routing fields.
+    /// </summary>
+    /// <param name="Destination">The target destination (such as an email address) that will receive the OTP.</param>
+    public sealed record PublicOtpRequestDto(string? Destination = null);
+
     public class RequestOtpDto
     {
         public string? Destination { get; set; }

@@ -6,6 +6,8 @@ obj/
 .env
 
 firebase_config.json
+*-firebase-adminsdk-*.json
+hsumchaint-ee016-firebase-adminsdk-fbsvc-47e6258470.json
 
 # Local credentials
 SECRETS.md

@@ -11,8 +11,10 @@ using HsumChaint.Domain.Features.RolePermission.Services;
 using HsumChaint.Shared;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 using Xunit;
 
 namespace HsumChaint.Tests;
@@ -209,7 +211,7 @@ public class SpaceRolePermissionTests
     public async Task Monastery_SpacePermissions_VisibilityRules_EnforceOwnerVsMember()
     {
         await using var db = CreateContext();
-        var monasteryService = new MonasteryService(db);
+        var monasteryService = new MonasteryService(db, Mock.Of<IPublisher>());
 
         // Setup users and monastery
         var ownerUser = new User { Id = 1, Name = "Sayadaw", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false };
@@ -266,7 +268,7 @@ public class SpaceRolePermissionTests
     public async Task Monastery_GetSpaceRoles_ReturnsRolesForMembers_RejectsNonMembers()
     {
         await using var db = CreateContext();
-        var monasteryService = new MonasteryService(db);
+        var monasteryService = new MonasteryService(db, Mock.Of<IPublisher>());
 
         var memberUser = new User { Id = 1, Name = "Member", PhoneNumber = "091", Password = "pw", RoleId = 3, IsDeleted = false };
         var strangerUser = new User { Id = 2, Name = "Stranger", PhoneNumber = "092", Password = "pw", RoleId = 3, IsDeleted = false };

@@ -161,12 +161,17 @@ public class StartupTests
         db.Users.Add(admin);
         await db.SaveChangesAsync();
         using var client = _factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-        var anonymousRegister = await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/v1/auth/register",
-            new { Name = "Self Admin", PhoneNumber = "092", Password = "Passw0rd!", RoleId = 1 });
-        Assert.Equal(System.Net.HttpStatusCode.Forbidden, anonymousRegister.StatusCode);
-        var publicRegister = await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/v1/auth/register",
-            new { Name = "Public User", PhoneNumber = "093", Password = "Passw0rd!", RoleId = 3 });
-        Assert.Equal(System.Net.HttpStatusCode.OK, publicRegister.StatusCode);
+        var donorRegister = await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/v1/auth/register/donor",
+            new { Name = "Self Admin Attempt", PhoneNumber = "092", Password = "Passw0rd!", RoleId = 1 });
+        Assert.Equal(System.Net.HttpStatusCode.OK, donorRegister.StatusCode);
+        var donorBody = await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<HsumChaint.Shared.Result<HsumChaint.Domain.Features.Auth.DTOs.LoginResponseDto>>(donorRegister.Content);
+        Assert.Equal(3, donorBody!.Data!.RoleId);
+
+        var monkRegister = await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/v1/auth/register/monk",
+            new { Name = "Public Monk", PhoneNumber = "093", Password = "Passw0rd!", MonasteryName = "Shwe Kyaung", MonasteryAddress = "Yangon" });
+        Assert.Equal(System.Net.HttpStatusCode.OK, monkRegister.StatusCode);
+        var monkBody = await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<HsumChaint.Shared.Result<HsumChaint.Domain.Features.Auth.DTOs.LoginResponseDto>>(monkRegister.Content);
+        Assert.Equal(2, monkBody!.Data!.RoleId);
         var login = await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/v1/auth/login",
             new { PhoneNumber = "091", Password = "Passw0rd!" });
         var response = await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<HsumChaint.Shared.Result<HsumChaint.Domain.Features.Auth.DTOs.LoginResponseDto>>(login.Content);

@@ -1,7 +1,10 @@
 using HsumChaint.Domain.Features.RolePermission.Services;
 using HsumChaint.Database.Models;
+using HsumChaint.Domain.Features.Auth;
 using HsumChaint.Domain.Features.Auth.DTOs;
 using HsumChaint.Domain.Features.Auth.Services;
+using HsumChaint.Domain.Features.Auth.Validation;
+using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
 using HsumChaint.Shared.Configuration;
 using Microsoft.AspNetCore.Identity;
@@ -45,18 +48,239 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task Register_ValidatesRole_AndCreatesMonkProfileWithoutMonasteryDetails()
+    public async Task RegisterMonk_RequiresMonasteryDetails_AndCreatesMonkProfile()
     {
+        // Arrange
         await using var db = CreateDbContext();
         var service = CreateService(db);
-        var request = new RegisterRequestDto { Name = "Monk", PhoneNumber = "091", Password = "Passw0rd!", RoleId = 999 };
-        Assert.False((await service.Register(request)).IsSuccess);
+        var missingMonasteryRequest = new RegisterMonkRequestDto
+        {
+            Name = "Monk",
+            PhoneNumber = "091",
+            Password = "Passw0rd!",
+            MonasteryName = "",
+            MonasteryAddress = ""
+        };
+
+        // Act
+        var failedResult = await service.RegisterMonk(missingMonasteryRequest);
+
+        // Assert
+        Assert.False(failedResult.IsSuccess);
+        Assert.Equal("Monastery Name is required.", failedResult.Message);
         Assert.Empty(db.Users);
-        request.RoleId = 2;
-        Assert.True((await service.Register(request)).IsSuccess);
-        Assert.Equal(2, db.Users.Single().RoleId);
-        Assert.Equal(db.Users.Single().Id, db.MonkProfiles.Single().UserId);
-        Assert.Equal("Passw0rd!", request.Password);
+
+        // Arrange
+        var validRequest = new RegisterMonkRequestDto
+        {
+            Name = "Monk",
+            PhoneNumber = "091",
+            Password = "Passw0rd!",
+            MonasteryName = "Mahagandhayon",
+            MonasteryAddress = "Amarapura"
+        };
+
+        // Act
+        var successResult = await service.RegisterMonk(validRequest);
+
+        // Assert
+        Assert.True(successResult.IsSuccess);
+        Assert.Equal(SystemRoles.MonkId, db.Users.Single().RoleId);
+        var profile = db.MonkProfiles.Single();
+        Assert.Equal(db.Users.Single().Id, profile.UserId);
+        Assert.Equal("Mahagandhayon", profile.MonasteryName);
+        Assert.Equal("Amarapura", profile.MonasteryAddress);
+        Assert.Equal("Passw0rd!", validRequest.Password);
+    }
+
+    [Fact]
+    public async Task AdminCreateUser_ValidatesRole_AndCreatesAdminDonorAndMonkAccounts()
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        var service = CreateService(db);
+
+        // Act & Assert — invalid role
+        var invalidRoleResult = await service.AdminCreateUser(new AdminCreateUserRequestDto
+        {
+            Name = "Invalid Role User",
+            PhoneNumber = "09100001001",
+            Password = "Passw0rd!",
+            RoleId = 999
+        });
+        Assert.False(invalidRoleResult.IsSuccess);
+        Assert.Equal("Role not found.", invalidRoleResult.Message);
+
+        // Act & Assert — Admin creation (no monastery required)
+        var adminResult = await service.AdminCreateUser(new AdminCreateUserRequestDto
+        {
+            Name = "Second Admin",
+            PhoneNumber = "09100001002",
+            Password = "Passw0rd!",
+            RoleId = SystemRoles.AdminId
+        });
+        Assert.True(adminResult.IsSuccess);
+        Assert.Equal(SystemRoles.AdminId, adminResult.Data!.RoleId);
+
+        // Act & Assert — Donor creation (no monastery required)
+        var donorResult = await service.AdminCreateUser(new AdminCreateUserRequestDto
+        {
+            Name = "Admin Created Donor",
+            PhoneNumber = "09100001003",
+            Password = "Passw0rd!",
+            RoleId = SystemRoles.DonorId
+        });
+        Assert.True(donorResult.IsSuccess);
+        Assert.Equal(SystemRoles.DonorId, donorResult.Data!.RoleId);
+
+        // Act & Assert — Monk creation requires monastery details
+        var monkMissingDetails = await service.AdminCreateUser(new AdminCreateUserRequestDto
+        {
+            Name = "Incomplete Monk",
+            PhoneNumber = "09100001004",
+            Password = "Passw0rd!",
+            RoleId = SystemRoles.MonkId
+        });
+        Assert.False(monkMissingDetails.IsSuccess);
+        Assert.Equal("Monastery Name is required.", monkMissingDetails.Message);
+
+        // Act & Assert — Monk creation with monastery details succeeds and creates MonkProfile
+        var monkResult = await service.AdminCreateUser(new AdminCreateUserRequestDto
+        {
+            Name = "Admin Created Monk",
+            PhoneNumber = "09100001004",
+            Password = "Passw0rd!",
+            RoleId = SystemRoles.MonkId,
+            MonasteryName = "Shwe Taung Gon",
+            MonasteryAddress = "Yangon"
+        });
+        Assert.True(monkResult.IsSuccess);
+        Assert.Equal(SystemRoles.MonkId, monkResult.Data!.RoleId);
+        var createdProfile = await db.MonkProfiles.FirstOrDefaultAsync(p => p.UserId == monkResult.Data.ID);
+        Assert.NotNull(createdProfile);
+        Assert.Equal("Shwe Taung Gon", createdProfile!.MonasteryName);
+        Assert.Equal("Yangon", createdProfile.MonasteryAddress);
+
+        // Act & Assert — duplicate identifier rejected
+        var duplicateResult = await service.AdminCreateUser(new AdminCreateUserRequestDto
+        {
+            Name = "Duplicate Donor",
+            PhoneNumber = "09100001003",
+            Password = "Passw0rd!",
+            RoleId = SystemRoles.DonorId
+        });
+        Assert.False(duplicateResult.IsSuccess);
+        Assert.Equal("A user with this information already exists.", duplicateResult.Message);
+    }
+
+    [Fact]
+    public void AuthValidationPolicy_ValidateMonkRegister_EnforcesMonasteryFieldsAndNormalizes()
+    {
+        // Arrange
+        var policy = new AuthValidationPolicy();
+        var phoneOrEmailMode = new LoginModeDto(LoginModeCodes.PhoneOrEmail, "Phone or Email", true, false, false);
+        var request = new RegisterMonkRequestDto
+        {
+            Name = "  U Pandita  ",
+            Email = "  MONK@Example.COM ",
+            Password = "Password123!",
+            MonasteryName = "  Panditarama  ",
+            MonasteryAddress = "  Yangon  "
+        };
+
+        // Act
+        var result = policy.ValidateMonkRegister(request, phoneOrEmailMode);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.Equal("U Pandita", request.Name);
+        Assert.Equal("monk@example.com", request.Email);
+        Assert.Equal("Panditarama", request.MonasteryName);
+        Assert.Equal("Yangon", request.MonasteryAddress);
+
+        // Arrange — missing MonasteryAddress
+        var missingAddress = new RegisterMonkRequestDto
+        {
+            Name = "U Pandita",
+            PhoneNumber = "0912345678",
+            Password = "Password123!",
+            MonasteryName = "Panditarama",
+            MonasteryAddress = "   "
+        };
+
+        // Act
+        var missingAddressResult = policy.ValidateMonkRegister(missingAddress, phoneOrEmailMode);
+
+        // Assert
+        Assert.False(missingAddressResult.IsSuccess);
+        Assert.Equal("Monastery Address is required.", missingAddressResult.Message);
+    }
+
+    [Fact]
+    public void AuthValidationPolicy_ValidateDonorRegister_EnforcesActiveLoginModeAndFormats()
+    {
+        // Arrange
+        var policy = new AuthValidationPolicy();
+        var emailOnlyMode = new LoginModeDto(LoginModeCodes.EmailOnly, "Email Only", true, false, true);
+        var phoneOnlyRequest = new RegisterDonorRequestDto
+        {
+            Name = "Donor",
+            PhoneNumber = "0912345678",
+            Password = "Password123!"
+        };
+
+        // Act
+        var modeFailure = policy.ValidateDonorRegister(phoneOnlyRequest, emailOnlyMode);
+
+        // Assert
+        Assert.False(modeFailure.IsSuccess);
+        Assert.Equal("The active login mode requires a valid phone number or email address.", modeFailure.Message);
+
+        // Arrange — invalid email format
+        var invalidEmailRequest = new RegisterDonorRequestDto
+        {
+            Name = "Donor",
+            Email = "not-an-email",
+            Password = "Password123!"
+        };
+
+        // Act
+        var emailFailure = policy.ValidateDonorRegister(invalidEmailRequest, emailOnlyMode);
+
+        // Assert
+        Assert.False(emailFailure.IsSuccess);
+        Assert.Equal("Email address is invalid.", emailFailure.Message);
+    }
+
+    [Fact]
+    public void AuthValidationPolicy_ValidateAdminCreateUser_RequiresMonasteryOnlyForMonkRole()
+    {
+        // Arrange
+        var policy = new AuthValidationPolicy();
+        var phoneOnlyMode = new LoginModeDto(LoginModeCodes.PhoneOnly, "Phone Only", true, false, false);
+        var donorRequest = new AdminCreateUserRequestDto
+        {
+            Name = "Donor",
+            PhoneNumber = "0912345678",
+            Password = "Password123!",
+            RoleId = SystemRoles.DonorId
+        };
+        var monkWithoutMonastery = new AdminCreateUserRequestDto
+        {
+            Name = "Monk",
+            PhoneNumber = "0912345678",
+            Password = "Password123!",
+            RoleId = SystemRoles.MonkId
+        };
+
+        // Act
+        var donorResult = policy.ValidateAdminCreateUser(donorRequest, phoneOnlyMode);
+        var monkResult = policy.ValidateAdminCreateUser(monkWithoutMonastery, phoneOnlyMode);
+
+        // Assert
+        Assert.True(donorResult.IsSuccess);
+        Assert.False(monkResult.IsSuccess);
+        Assert.Equal("Monastery Name is required.", monkResult.Message);
     }
 
     [Fact]
@@ -80,12 +304,11 @@ public class AuthServiceTests
         await using var dbContext = CreateDbContext();
         var authService = CreateService(dbContext);
 
-        var response = await authService.Register(new RegisterRequestDto
+        var response = await authService.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "Test User",
             PhoneNumber = "1234567890",
             Password = "Passw0rd!",
-            RoleId = 3,
             Email = "test@hsumchaint.local"
         });
 
@@ -217,12 +440,11 @@ public class AuthServiceTests
         await using var dbContext = CreateDbContext();
         var service = CreateService(dbContext);
 
-        var result = await service.Register(new RegisterRequestDto
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "Ko Ko",
             PhoneNumber = "၀၉၁၂၃၄၅၆၇၈",
-            Password = "Password123!",
-            RoleId = 3
+            Password = "Password123!"
         });
 
         Assert.False(result.IsSuccess);
@@ -235,12 +457,11 @@ public class AuthServiceTests
         await using var dbContext = CreateDbContext();
         var service = CreateService(dbContext);
 
-        var result = await service.Register(new RegisterRequestDto
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "Ko Ko",
             PhoneNumber = "0912345678",
-            Password = "စကားဝှက်၁၂၃!",
-            RoleId = 3
+            Password = "စကားဝှက်၁၂၃!"
         });
 
         Assert.False(result.IsSuccess);
@@ -253,13 +474,12 @@ public class AuthServiceTests
         await using var dbContext = CreateDbContext();
         var service = CreateService(dbContext);
 
-        var result = await service.Register(new RegisterRequestDto
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "Ko Ko",
             PhoneNumber = "0912345678",
             ContactPhoneNumber = "၀၉၉၈၇၆၅၄၃၂",
-            Password = "Password123!",
-            RoleId = 3
+            Password = "Password123!"
         });
 
         Assert.False(result.IsSuccess);
@@ -272,12 +492,11 @@ public class AuthServiceTests
         await using var dbContext = CreateDbContext();
         var service = CreateService(dbContext);
 
-        var result = await service.Register(new RegisterRequestDto
+        var result = await service.RegisterDonor(new RegisterDonorRequestDto
         {
             Name = "ဦးဉာဏ",
             PhoneNumber = "0912345678",
-            Password = "Password123!",
-            RoleId = 3
+            Password = "Password123!"
         });
 
         Assert.True(result.IsSuccess);
@@ -424,6 +643,15 @@ public class AuthServiceTests
 
     private static AuthService CreateService(AppDbContext dbContext)
     {
+        var loginModeService = new LoginModeService(dbContext);
+        var otpService = new OtpService(
+            dbContext,
+            loginModeService,
+            [new EmailOtpDeliveryStrategy(new NoOpEmailSender())],
+            new PasswordHasher<OtpCode>(),
+            Options.Create(new HsumChaint.Domain.Configuration.OtpOptions()),
+            new NoOpMediator());
+
         return new AuthService(
             dbContext,
             new PasswordHasher<InfrastructureUser>(),
@@ -432,7 +660,27 @@ public class AuthServiceTests
                 Issuer = "https://hsumchaint.local/",
                 Audience = "https://hsumchaint.local/",
                 Key = "ThisisTheSuperSecureKeyForOPOMProjectCalledHsumChaintAndThisKeyNeedsToBeAtLeast64BytesBecuaseItUsesHmacSha512"
-            }), new RolePermissionService(dbContext));
+            }),
+            new RolePermissionService(dbContext),
+            loginModeService,
+            otpService,
+            new AuthValidationPolicy());
+    }
+
+    private sealed class NoOpEmailSender : HsumChaint.Domain.Features.Auth.ServiceInterfaces.IEmailSender
+    {
+        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null) => Task.CompletedTask;
+    }
+
+    private sealed class NoOpMediator : MediatR.IMediator
+    {
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : MediatR.INotification => Task.CompletedTask;
+        public Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private static InfrastructureUser CreateUser(string phoneNumber, string password)

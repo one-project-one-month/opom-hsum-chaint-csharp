@@ -3,10 +3,13 @@ using System.Linq;
 using System.Threading.Tasks;
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Monastery.DTOs;
+using HsumChaint.Domain.Features.Monastery.Events;
 using HsumChaint.Domain.Features.Monastery.Services;
 using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 using Xunit;
 
 namespace HsumChaint.Tests;
@@ -25,7 +28,7 @@ public class MonasteryServiceTests
         monastery.Description = "Original description";
         monastery.Address = "Original address";
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var service = new MonasteryService(dbContext, Mock.Of<IPublisher>());
 
         var partialRequest = new UpdateMonasteryRequestDto { Description = "Updated description" };
         var partialResult = await service.UpdateMonastery(1, 10, partialRequest);
@@ -53,7 +56,7 @@ public class MonasteryServiceTests
         db.SpaceRoles.Add(customRole);
         db.MonasteryMembers.Add(new MonasteryMember { UserId = 2, MonasterySpaceId = 10, SpaceRoleId = 20, SpaceRole = customRole });
         await db.SaveChangesAsync();
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
         var request = new InviteMemberRequestDto { UserId = 3, SpaceRoleId = SpaceRoles.ViewerId };
 
         // 1. Without SpaceInviteMember permission, inviting fails
@@ -96,7 +99,7 @@ public class MonasteryServiceTests
         await using var dbContext = CreateDbContext();
         SeedUser(dbContext, 1, "Owner", "091", roleId: 2);
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var service = new MonasteryService(dbContext, Mock.Of<IPublisher>());
 
         var response = await service.CreateMonastery(1, new CreateMonasteryRequestDto
         {
@@ -119,7 +122,8 @@ public class MonasteryServiceTests
         SeedUser(dbContext, 2, "Editor", "092", roleId: 3);
         SeedMonastery(dbContext, 10, 1);
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var publisher = new Mock<IPublisher>();
+        var service = new MonasteryService(dbContext, publisher.Object);
 
         var response = await service.InviteMember(1, 10, new InviteMemberRequestDto
         {
@@ -130,7 +134,11 @@ public class MonasteryServiceTests
         Assert.True(response.IsSuccess);
         Assert.Equal(InvitationStatus.Pending, response.Data!.Status);
         Assert.Equal(SpaceRoles.EditorId, response.Data.SpaceRoleId);
-        Assert.Single(dbContext.Notifications);
+        publisher.Verify(
+            p => p.Publish(
+                It.Is<InvitationSentEvent>(e => e.MonasterySpaceId == 10 && e.InvitedUserId == 2 && e.InvitedById == 1 && e.SpaceRoleId == SpaceRoles.EditorId),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -151,7 +159,7 @@ public class MonasteryServiceTests
             CreatedAt = DateTime.UtcNow
         });
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var service = new MonasteryService(dbContext, Mock.Of<IPublisher>());
 
         var response = await service.RespondToInvitation(2, 50, new RespondInvitationRequestDto
         {
@@ -175,7 +183,7 @@ public class MonasteryServiceTests
             new MonasteryMember { UserId = 2, MonasterySpaceId = 10, SpaceRoleId = SpaceRoles.ViewerId, IsOwner = false },
             new MonasteryMember { UserId = 3, MonasterySpaceId = 10, SpaceRoleId = SpaceRoles.EditorId, IsOwner = false });
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var service = new MonasteryService(dbContext, Mock.Of<IPublisher>());
 
         var response = await service.UpdateMemberRole(2, 10, 3, new UpdateMemberRoleRequestDto
         {
@@ -194,7 +202,7 @@ public class MonasteryServiceTests
         SeedUser(dbContext, 2, "Invitee", "092", roleId: 3);
         SeedMonastery(dbContext, 10, 1);
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var service = new MonasteryService(dbContext, Mock.Of<IPublisher>());
 
         var deleteResponse = await service.DeleteMonastery(1, 10);
 
@@ -241,7 +249,7 @@ public class MonasteryServiceTests
             IsOwner = true
         });
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var service = new MonasteryService(dbContext, Mock.Of<IPublisher>());
 
         var adminAttempt = await service.DeleteMonastery(2, 10);
         Assert.False(adminAttempt.IsSuccess);
@@ -263,7 +271,7 @@ public class MonasteryServiceTests
         SeedUser(dbContext, 1, "Owner Monk", "091", roleId: 2);
         SeedMonastery(dbContext, 10, 1);
         await dbContext.SaveChangesAsync();
-        var service = new MonasteryService(dbContext);
+        var service = new MonasteryService(dbContext, Mock.Of<IPublisher>());
 
         var missingAttempt = await service.DeleteMonastery(1, 999);
         Assert.False(missingAttempt.IsSuccess);
@@ -310,7 +318,7 @@ public class MonasteryServiceTests
         });
 
         await db.SaveChangesAsync();
-        var service = new MonasteryService(db);
+        var service = new MonasteryService(db, Mock.Of<IPublisher>());
 
         // 1. Space Owner CAN view members
         var ownerResult = await service.GetMembers(2, 10);

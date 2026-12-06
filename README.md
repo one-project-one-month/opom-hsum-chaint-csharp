@@ -14,7 +14,7 @@ Users and monastery members now reference database roles by `RoleId`; login and 
 
 API policies require exact `permission` claims in JWTs. Admin has no authorization bypass: seed role 1 with all active permissions. The Admin role cannot be deleted, renamed, or have permissions removed through role management. Permission changes appear in new login or refresh tokens; existing JWT claims remain valid until token expiry. Monastery operations also enforce membership and owner/member-role permissions.
 
-Role management endpoints are `/api/v1/roles`, `/api/v1/roles/{id}`, `/api/v1/roles/assign-permissions`, and `/api/v1/permissions`. Reading requires `Roles.View`, creating/updating/deleting roles requires `Roles.Manage`, and assigning permissions requires `Roles.Assign`. Public registration is restricted to active User/Monk/Donor roles; privileged account creation uses the authenticated system Admin endpoint `/api/v1/admin/users`. User updates require both `Users.Manage` and `Roles.Assign`. Registration returns the response envelope without echoing the password.
+Role management endpoints are `/api/v1/roles`, `/api/v1/roles/{id}`, `/api/v1/roles/assign-permissions`, and `/api/v1/permissions`. Reading requires `Roles.View`, creating/updating/deleting roles requires `Roles.Manage`, and assigning permissions requires `Roles.Assign`. Public registration is split into `/api/v1/auth/register/monk` (`RoleId = 2`, requires monastery details) and `/api/v1/auth/register/donor` (`RoleId = 3`), with roles assigned server-side; administrator account creation across all roles uses `/api/v1/admin/users`. User updates require both `Users.Manage` and `Roles.Assign`. Registration returns the response envelope without echoing the password.
 
 For a fresh local database, run `000_create_local_database.sql` followed by `001_seed_test_data.sql`. The seed Admin login is `09100000002` / `Passw0rd!`. Existing databases must have the role/permission schema, `User.role_id`, and `Monastery_Member.role_id`/`is_owner` columns before seeding; the bootstrap script does not migrate existing tables. `Invitation.role` stores a role ID.
 
@@ -54,8 +54,10 @@ HsumChaint is now shaped as a mobile-ready backend for monastery donation manage
 
 ### Cross-layer boundaries
 
-- API handles HTTP entry only and delegates to Domain services.
+- API handles HTTP entry only and delegates to Domain services (`AuthController` communicates exclusively with `IAuthService` and `ILoginModeService`, with no direct `IOtpService` dependency).
 - Domain handles feature orchestration, validation, auth/token flow, notification sending, and DTO-entity mapping.
+- `OtpService` (`IOtpService`) is the sole owner of all OTP lifecycle operations (generation, hashing, cooldown enforcement, prior-code revocation, delivery dispatch, hash verification, failed-attempt tracking, attempt-limit revocation, single-use consumption, and post-registration user linkage). OTP delivery is abstracted behind `IOtpDeliveryStrategy` (`EmailOtpDeliveryStrategy` active; future SMS OTP channels plug in without modifying `AuthController`, `AuthService`, or `OtpService`).
+- Public OTP request endpoints (`POST /api/v1/auth/register/request-otp` and `POST /api/v1/auth/forgot-password`) accept `PublicOtpRequestDto` (`destination` only) and do not expose internal `Channel` or `Purpose` routing fields.
 - Database contains EF Core database-first `AppDbContext` and table models only.
 - Shared stores cross-project configuration contracts and enums.
 
@@ -135,9 +137,17 @@ flowchart LR
 
 ### Auth
 
-- `POST /api/v1/Auth/register`
+- `POST /api/v1/Auth/register/request-otp` (`PublicOtpRequestDto`: `{ "destination": "<email>" }`)
+- `POST /api/v1/Auth/register/monk`
+- `POST /api/v1/Auth/register/donor`
+- `GET /api/v1/Auth/login-mode`
 - `POST /api/v1/Auth/login`
 - `POST /api/v1/Auth/refresh-token`
+- `POST /api/v1/Auth/logout`
+- `POST /api/v1/Auth/forgot-password` (`PublicOtpRequestDto`: `{ "destination": "<email>" }`)
+- `POST /api/v1/Auth/reset-password`
+- `POST /api/v1/Auth/change-password/request-otp`
+- `POST /api/v1/Auth/change-password`
 
 ### Users & Profiles
 
