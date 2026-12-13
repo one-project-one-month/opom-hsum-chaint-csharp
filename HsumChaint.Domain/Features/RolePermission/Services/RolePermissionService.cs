@@ -43,9 +43,25 @@ public class RolePermissionService(AppDbContext db) : IRolePermissionService
 
     public async Task<Result<RoleDto>> CreateRole(CreateRoleRequestDto request)
     {
-        var error = await Validate(request.Name, request.PermissionIds);
+        var error = await Validate(request.Name, request.PermissionIds, allowReactivatingDeleted: true);
         if (error != null) return Result<RoleDto>.Failure(error);
-        var role = new Role { Name = request.Name.NormalizeOptionalString()! };
+
+        var normalizedName = request.Name.NormalizeOptionalString()!;
+        var normalizedUpper = normalizedName.ToUpperInvariant();
+        var deletedRole = await db.Roles
+            .Include(r => r.RolePermissions)
+            .FirstOrDefaultAsync(r => r.IsDeleted && r.Name.ToUpper() == normalizedUpper);
+
+        if (deletedRole != null)
+        {
+            deletedRole.IsDeleted = false;
+            deletedRole.Name = normalizedName;
+            ReplacePermissions(deletedRole, request.PermissionIds);
+            await db.SaveChangesAsync();
+            return await GetRole(deletedRole.Id);
+        }
+
+        var role = new Role { Name = normalizedName };
         foreach (var id in request.PermissionIds.Distinct())
             role.RolePermissions.Add(new RolePermissionEntity { PermissionId = id });
         db.Roles.Add(role);
@@ -117,11 +133,14 @@ public class RolePermissionService(AppDbContext db) : IRolePermissionService
         where user.Id == userId && user.IsDeleted == false && !role.IsDeleted && !rp.IsDeleted && !permission.IsDeleted
         select permission.Name).Distinct().OrderBy(name => name).ToListAsync();
 
-    private async Task<string?> Validate(string name, List<int>? ids, int? roleId = null)
+    private async Task<string?> Validate(string name, List<int>? ids, int? roleId = null, bool allowReactivatingDeleted = false)
     {
         if (!name.TryNormalizeRequiredString(out var normalizedName) || normalizedName.Length > 50) return "Role name is required and must not exceed 50 characters.";
         var normalized = normalizedName.ToUpperInvariant();
-        if (await db.Roles.AnyAsync(r => r.Id != roleId && r.Name.ToUpper() == normalized)) return "Role name already exists.";
+        var duplicateExists = allowReactivatingDeleted
+            ? await db.Roles.AnyAsync(r => r.Id != roleId && !r.IsDeleted && r.Name.ToUpper() == normalized)
+            : await db.Roles.AnyAsync(r => r.Id != roleId && r.Name.ToUpper() == normalized);
+        if (duplicateExists) return "Role name already exists.";
         if (!await ValidPermissions(ids)) return "One or more permissions are invalid or inactive.";
         return null;
     }
@@ -178,12 +197,28 @@ public class RolePermissionService(AppDbContext db) : IRolePermissionService
 
     public async Task<Result<SpaceRoleDto>> CreateSpaceRole(CreateSpaceRoleRequestDto request)
     {
-        var error = await ValidateSpaceRole(request.Name, request.PermissionIds);
+        var error = await ValidateSpaceRole(request.Name, request.PermissionIds, allowReactivatingDeleted: true);
         if (error != null) return Result<SpaceRoleDto>.Failure(error);
+
+        var normalizedName = request.Name.NormalizeOptionalString()!;
+        var normalizedUpper = normalizedName.ToUpperInvariant();
+        var deletedRole = await db.SpaceRoles
+            .Include(r => r.SpaceRolePermissions)
+            .FirstOrDefaultAsync(r => r.IsDeleted && r.Name.ToUpper() == normalizedUpper);
+
+        if (deletedRole != null)
+        {
+            deletedRole.IsDeleted = false;
+            deletedRole.Name = normalizedName;
+            deletedRole.Description = request.Description.NormalizeOptionalString();
+            ReplaceSpacePermissions(deletedRole, request.PermissionIds ?? new List<int>());
+            await db.SaveChangesAsync();
+            return await GetSpaceRole(deletedRole.Id);
+        }
 
         var role = new SpaceRole
         {
-            Name = request.Name.NormalizeOptionalString()!,
+            Name = normalizedName,
             Description = request.Description.NormalizeOptionalString()
         };
 
@@ -281,12 +316,15 @@ public class RolePermissionService(AppDbContext db) : IRolePermissionService
     private static bool IsOwnerSpaceRole(SpaceRole role) =>
         role.Id == SpaceRoles.OwnerId || string.Equals(role.Name, SpaceRoles.Owner, StringComparison.OrdinalIgnoreCase);
 
-    private async Task<string?> ValidateSpaceRole(string name, List<int>? ids, int? roleId = null)
+    private async Task<string?> ValidateSpaceRole(string name, List<int>? ids, int? roleId = null, bool allowReactivatingDeleted = false)
     {
         if (!name.TryNormalizeRequiredString(out var normalizedName) || normalizedName.Length > 50)
             return "Role name is required and must not exceed 50 characters.";
         var normalized = normalizedName.ToUpperInvariant();
-        if (await db.SpaceRoles.AnyAsync(r => r.Id != roleId && !r.IsDeleted && r.Name.ToUpper() == normalized))
+        var duplicateExists = allowReactivatingDeleted
+            ? await db.SpaceRoles.AnyAsync(r => r.Id != roleId && !r.IsDeleted && r.Name.ToUpper() == normalized)
+            : await db.SpaceRoles.AnyAsync(r => r.Id != roleId && r.Name.ToUpper() == normalized);
+        if (duplicateExists)
             return "Space role name already exists.";
         if (ids != null && !await ValidSpacePermissions(ids))
             return "One or more permissions are invalid or inactive.";
