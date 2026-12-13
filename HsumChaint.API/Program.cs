@@ -1,5 +1,6 @@
 using HsumChaint.API.Extensions;
 using HsumChaint.Domain.Features;
+using HsumChaint.Shared;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 
@@ -39,7 +40,7 @@ var corsOrigins = configuredCorsOrigins.Length > 0
 
 builder.Services
     .AddApiServices()
-    .AddAppRateLimiting()
+    .AddAppRateLimiting(builder.Configuration)
     .AddJwtAuthentication(builder.Configuration);
 
 builder.AddDomain();
@@ -92,6 +93,16 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+app.UseExceptionHandler(exceptionApp =>
+{
+    exceptionApp.Run(async context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(Result.Failure("An unexpected error occurred."));
+    });
+});
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -110,6 +121,12 @@ app.UseCors(localFlutterCorsPolicy);
 if (!app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
+}
+
+var trustedProxies = builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>();
+if (trustedProxies?.Any(p => System.Net.IPAddress.TryParse(p, out _)) == true)
+{
+    app.UseForwardedHeaders();
 }
 
 app.UseRateLimiter();
