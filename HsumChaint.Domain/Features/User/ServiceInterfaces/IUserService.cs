@@ -8,7 +8,7 @@ namespace HsumChaint.Domain.Features.User.ServiceInterfaces
         Task<PagedResult<UserDto>> GetAllUsers(PaginationRequest? pagination = null);
         Task<Result<UserDto>> GetUser(int id);
         Task<Result> PutUser(UserDto user);
-        Task<Result> DeleteUser(int id);
+        Task<Result> DeleteUser(int id, int? actingUserId = null);
         Task<PagedResult<InvitationDto>> GetUserInvitationList(int id, PaginationRequest? pagination = null);
         Task<CursorPagedResult<InvitationDto>> GetUserInvitationFeed(int id, CursorPaginationRequest? pagination = null);
         Task<PagedResult<InvitationDto>> GetInvitedByOtherList(int id, PaginationRequest? pagination = null);
