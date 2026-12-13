@@ -47,7 +47,7 @@ ON DUPLICATE KEY UPDATE is_deleted = 0;
 INSERT INTO Role_Permission (role_id, permission_id, is_deleted)
 SELECT 2, id, 0 FROM `Permission` WHERE name IN
 ('Monastery.Create', 'Monastery.View', 'Monastery.Update', 'Monastery.Delete', 'Monastery.ManageMembers',
- 'Donation.View', 'Donation.Create', 'Donation.Review', 'Donation.Schedule', 'Donation.Cancel',
+ 'Donation.View', 'Donation.Create', 'Donation.Review', 'Donation.Schedule', 'Donation.Cancel', 'Donation.Delete',
  'Users.Update', 'Invitation.View', 'Invitation.Respond', 'Notification.View', 'Notification.Manage') AND is_deleted = 0
 ON DUPLICATE KEY UPDATE is_deleted = 0;
 
@@ -82,6 +82,7 @@ INSERT INTO Space_Permission (name, description, is_deleted) VALUES
     ('Donation.Review', 'Accept, reject, or review donation requests', 0),
     ('Donation.Schedule', 'Schedule pickup/dropoff times for donations', 0),
     ('Donation.Cancel', 'Cancel scheduled or accepted donations', 0),
+    ('Donation.Delete', 'Permanently delete unfulfilled or accidental donation records', 0),
     ('Space.ViewMembers', 'View monastery space members list', 0)
 ON DUPLICATE KEY UPDATE
     description = VALUES(description),
@@ -106,7 +107,8 @@ SELECT 2, id, 0 FROM Space_Permission WHERE name IN (
     'Donation.Create',
     'Donation.Review',
     'Donation.Schedule',
-    'Donation.Cancel'
+    'Donation.Cancel',
+    'Donation.Delete'
 ) AND is_deleted = 0
 ON DUPLICATE KEY UPDATE is_deleted = 0;
 
@@ -117,7 +119,8 @@ SELECT 3, id, 0 FROM Space_Permission WHERE name IN (
     'Donation.View',
     'Donation.Create',
     'Donation.Review',
-    'Donation.Schedule'
+    'Donation.Schedule',
+    'Donation.Delete'
 ) AND is_deleted = 0
 ON DUPLICATE KEY UPDATE is_deleted = 0;
 
