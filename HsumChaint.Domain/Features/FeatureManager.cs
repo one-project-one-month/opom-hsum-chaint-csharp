@@ -1,6 +1,7 @@
 using System;
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Configuration;
+using HsumChaint.Domain.Features.Auth.Providers;
 using HsumChaint.Domain.Features.Auth.ServiceInterfaces;
 using HsumChaint.Domain.Features.Auth.Services;
 using HsumChaint.Domain.Features.Auth.Validation;
@@ -45,6 +46,10 @@ public static class FeatureManager
         });
         builder.Services.AddHostedService<DonationReminderWorker>();
 
+        builder.Services.AddScoped<ILoginModeProvider, PhoneOnlyLoginModeProvider>();
+        builder.Services.AddScoped<ILoginModeProvider, EmailOnlyLoginModeProvider>();
+        builder.Services.AddScoped<ILoginModeProvider, PhoneOrEmailLoginModeProvider>();
+        builder.Services.AddScoped<ILoginModeResolver, LoginModeResolver>();
         builder.Services.AddScoped<AuthValidationPolicy>();
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddScoped<ILoginModeService, LoginModeService>();
