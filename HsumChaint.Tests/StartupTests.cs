@@ -115,6 +115,7 @@ public class StartupTests
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         RbacTestData.Seed(db);
+        db.LoginModes.Add(new LoginMode { Id = 1, Code = HsumChaint.Domain.Features.Auth.LoginModeCodes.PhoneOnly, DisplayName = "Phone only", IsActive = true });
         db.Users.Add(new User
         {
             Id = 2, Name = "Ko Admin", PhoneNumber = "09100000002", RoleId = 1, IsDeleted = false,
@@ -155,6 +156,7 @@ public class StartupTests
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         RbacTestData.Seed(db);
+        db.LoginModes.Add(new LoginMode { Id = 1, Code = HsumChaint.Domain.Features.Auth.LoginModeCodes.PhoneOnly, DisplayName = "Phone only", IsActive = true });
         db.RolePermissions.RemoveRange(db.RolePermissions.Where(rp => rp.RoleId == 1));
         var admin = new User { Name = "Admin", PhoneNumber = "091", RoleId = 1, IsDeleted = false };
         admin.Password = new Microsoft.AspNetCore.Identity.PasswordHasher<User>().HashPassword(admin, "Passw0rd!");

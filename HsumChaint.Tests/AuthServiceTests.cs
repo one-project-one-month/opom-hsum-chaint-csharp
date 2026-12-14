@@ -638,6 +638,8 @@ public class AuthServiceTests
 
         var context = new AppDbContext(options);
         RbacTestData.Seed(context);
+        context.LoginModes.Add(new LoginMode { Id = 1, Code = LoginModeCodes.PhoneOnly, DisplayName = "Phone only", IsActive = true });
+        context.SaveChanges();
         return context;
     }
 
