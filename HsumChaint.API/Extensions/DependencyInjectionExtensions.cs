@@ -9,8 +9,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using HsumChaint.Database.Models;
 using HsumChaint.Shared.Configuration;
+using System.Net;
 using System.Text;
 using System.Linq;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 
@@ -18,6 +20,8 @@ namespace HsumChaint.API.Extensions;
 
 public static class DependencyInjectionExtensions
 {
+    private static readonly Lock FirebaseInitLock = new();
+
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
         services.AddControllers();
@@ -54,12 +58,18 @@ public static class DependencyInjectionExtensions
 
         if (FirebaseApp.DefaultInstance is null)
         {
-            FirebaseApp.Create(new AppOptions
+            lock (FirebaseInitLock)
             {
-                Credential = CredentialFactory
-                    .FromFile<ServiceAccountCredential>(resolvedPath)
-                    .ToGoogleCredential()
-            });
+                if (FirebaseApp.DefaultInstance is null)
+                {
+                    FirebaseApp.Create(new AppOptions
+                    {
+                        Credential = CredentialFactory
+                            .FromFile<ServiceAccountCredential>(resolvedPath)
+                            .ToGoogleCredential()
+                    });
+                }
+            }
         }
 
         return builder;
@@ -106,8 +116,28 @@ public static class DependencyInjectionExtensions
 
         return Path.Combine(contentRoot, credentialPath);
     }
-    public static IServiceCollection AddAppRateLimiting(this IServiceCollection services)
+    public static IServiceCollection AddAppRateLimiting(this IServiceCollection services, IConfiguration? configuration = null)
     {
+        var trustedProxies = configuration?.GetSection("ReverseProxy:KnownProxies").Get<string[]>()?
+            .Select(proxy => IPAddress.TryParse(proxy, out var ip) ? ip : null)
+            .Where(ip => ip is not null)
+            .Cast<IPAddress>()
+            .ToArray() ?? [];
+
+        if (trustedProxies.Length > 0)
+        {
+            services.Configure<ForwardedHeadersOptions>(options =>
+            {
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                options.KnownIPNetworks.Clear();
+                options.KnownProxies.Clear();
+                foreach (var ip in trustedProxies)
+                {
+                    options.KnownProxies.Add(ip);
+                }
+            });
+        }
+
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -123,10 +153,7 @@ public static class DependencyInjectionExtensions
 
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
             {
-                var forwardedFor = httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-                var clientIp = !string.IsNullOrWhiteSpace(forwardedFor)
-                    ? forwardedFor.Split(',')[0].Trim()
-                    : httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+                var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
 
                 return RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: clientIp,

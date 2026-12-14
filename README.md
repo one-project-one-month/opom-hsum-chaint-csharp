@@ -54,8 +54,10 @@ HsumChaint is now shaped as a mobile-ready backend for monastery donation manage
 
 ### Cross-layer boundaries
 
-- API handles HTTP entry only and delegates to Domain services.
+- API handles HTTP entry only and delegates to Domain services (`AuthController` communicates exclusively with `IAuthService` and `ILoginModeService`, with no direct `IOtpService` dependency).
 - Domain handles feature orchestration, validation, auth/token flow, notification sending, and DTO-entity mapping.
+- `OtpService` (`IOtpService`) is the sole owner of all OTP lifecycle operations (generation, hashing, cooldown enforcement, prior-code revocation, delivery dispatch, hash verification, failed-attempt tracking, attempt-limit revocation, single-use consumption, and post-registration user linkage). OTP delivery is abstracted behind `IOtpDeliveryStrategy` (`EmailOtpDeliveryStrategy` active; future SMS OTP channels plug in without modifying `AuthController`, `AuthService`, or `OtpService`).
+- Public OTP request endpoints (`POST /api/v1/auth/register/request-otp` and `POST /api/v1/auth/forgot-password`) accept `PublicOtpRequestDto` (`destination` only) and do not expose internal `Channel` or `Purpose` routing fields.
 - Database contains EF Core database-first `AppDbContext` and table models only.
 - Shared stores cross-project configuration contracts and enums.
 
@@ -135,9 +137,17 @@ flowchart LR
 
 ### Auth
 
-- `POST /api/v1/Auth/register`
+- `POST /api/v1/Auth/register/request-otp` (`PublicOtpRequestDto`: `{ "destination": "<email>" }`)
+- `POST /api/v1/Auth/register/monk`
+- `POST /api/v1/Auth/register/donor`
+- `GET /api/v1/Auth/login-mode`
 - `POST /api/v1/Auth/login`
 - `POST /api/v1/Auth/refresh-token`
+- `POST /api/v1/Auth/logout`
+- `POST /api/v1/Auth/forgot-password` (`PublicOtpRequestDto`: `{ "destination": "<email>" }`)
+- `POST /api/v1/Auth/reset-password`
+- `POST /api/v1/Auth/change-password/request-otp`
+- `POST /api/v1/Auth/change-password`
 
 ### Users & Profiles
 

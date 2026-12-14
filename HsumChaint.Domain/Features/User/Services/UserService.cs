@@ -95,12 +95,38 @@ namespace HsumChaint.Domain.Features.User.Services
         #endregion
 
         #region DeleteUser
-        public async Task<Result> DeleteUser(int id)
+        /// <summary>
+        /// Soft-deletes a user after enforcing self-deletion, last-active-admin, and active monastery ownership guards.
+        /// </summary>
+        public async Task<Result> DeleteUser(int id, int? actingUserId = null)
         {
             try
             {
-                var user = await _context.Users.FindAsync(id);
-                if (user == null) return Result.Failure("User not found");
+                if (actingUserId.HasValue && actingUserId.Value == id)
+                {
+                    return Result.Failure("You cannot delete your own account.");
+                }
+
+                var user = await _context.Users
+                    .Include(u => u.Role)
+                    .FirstOrDefaultAsync(u => u.Id == id && u.IsDeleted == false);
+                if (user == null)
+                {
+                    return Result.Failure("User not found");
+                }
+
+                if (user.Role != null
+                    && string.Equals(user.Role.Name, SystemRoles.Admin, StringComparison.OrdinalIgnoreCase)
+                    && await _context.Users.CountAsync(u => u.IsDeleted == false && u.Role != null && u.Role.Name == SystemRoles.Admin && !u.Role.IsDeleted) <= 1)
+                {
+                    return Result.Failure("The last active Admin cannot be deleted.");
+                }
+
+                if (await _context.MonasteryMembers.AnyAsync(m => m.UserId == id && m.IsOwner == true && m.MonasterySpace != null && !m.MonasterySpace.IsDeleted))
+                {
+                    return Result.Failure("A monastery owner cannot be deactivated while owning an active monastery.");
+                }
+
                 user.IsDeleted = true;
                 user.UpdatedAt = DateTime.UtcNow;
                 return await _context.SaveChangesAsync() > 0

@@ -8,11 +8,15 @@ using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.Configuration;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using UserEntity = HsumChaint.Database.Models.User;
 
 namespace HsumChaint.Domain.Features.Auth.Services;
 
+/// <summary>
+/// Domain service orchestrating authentication, registration, password management, and delegated OTP flows.
+/// </summary>
 public class AuthService : IAuthService
 {
     private readonly AppDbContext _dbContext;
@@ -20,16 +24,19 @@ public class AuthService : IAuthService
     private readonly JwtOptions _jwtOptions;
     private readonly IRolePermissionService _rolePermissionService;
     private readonly ILoginModeService _loginModeService;
-    private readonly IPasswordHasher<OtpCode> _otpHasher;
+    private readonly IOtpService _otpService;
     private readonly AuthValidationPolicy _validationPolicy;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AuthService"/> class.
+    /// </summary>
     public AuthService(
         AppDbContext dbContext,
         IPasswordHasher<UserEntity> passwordHasher,
         IOptions<JwtOptions> jwtOptions,
         IRolePermissionService rolePermissionService,
         ILoginModeService loginModeService,
-        IPasswordHasher<OtpCode> otpHasher,
+        IOtpService otpService,
         AuthValidationPolicy validationPolicy)
     {
         _dbContext = dbContext;
@@ -37,9 +44,41 @@ public class AuthService : IAuthService
         _jwtOptions = jwtOptions.Value;
         _rolePermissionService = rolePermissionService;
         _loginModeService = loginModeService;
-        _otpHasher = otpHasher;
+        _otpService = otpService;
         _validationPolicy = validationPolicy;
     }
+
+    #region Request OTP
+
+    /// <inheritdoc />
+    public Task<Result<OtpResponseDto>> RequestRegisterOtp(PublicOtpRequestDto request)
+    {
+        return _otpService.Request(new RequestOtpDto
+        {
+            Destination = request.Destination,
+            Channel = OtpChannels.Email,
+            Purpose = OtpPurposes.VerifyEmail
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Result<OtpResponseDto>> ForgotPassword(PublicOtpRequestDto request)
+    {
+        return _otpService.Request(new RequestOtpDto
+        {
+            Destination = request.Destination,
+            Channel = OtpChannels.Email,
+            Purpose = OtpPurposes.ResetPassword
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Result<OtpResponseDto>> RequestChangePasswordOtp(int userId)
+    {
+        return _otpService.RequestChangePasswordOtp(userId);
+    }
+
+    #endregion
 
     #region Register Monk
     public async Task<Result<LoginResponseDto>> RegisterMonk(RegisterMonkRequestDto reqModel)
@@ -71,9 +110,16 @@ public class AuthService : IAuthService
                 return Result<LoginResponseDto>.Failure("A user with this information already exists.");
             }
 
+            await using var tx = await BeginRelationalTransactionAsync();
+
             var otpResult = await VerifyRegisterOtp(reqModel.Email, reqModel.Otp, mode);
             if (otpResult.IsFailure)
             {
+                if (tx is not null)
+                {
+                    await tx.CommitAsync();
+                }
+
                 return Result<LoginResponseDto>.Failure(otpResult.Message);
             }
 
@@ -87,16 +133,23 @@ public class AuthService : IAuthService
 
             await CreateMonkProfileAsync(registerUser.Id, reqModel.MonasteryName, reqModel.MonasteryAddress);
 
-            var verifiedOtp = otpResult.Data;
-            if (verifiedOtp is not null && verifiedOtp.UserId is null)
+            if (otpResult.Data.HasValue)
             {
-                verifiedOtp.UserId = registerUser.Id;
-                await _dbContext.SaveChangesAsync();
+                var attachResult = await _otpService.AttachUserAsync(otpResult.Data.Value, registerUser.Id);
+                if (attachResult.IsFailure)
+                {
+                    return Result<LoginResponseDto>.Failure(attachResult.Message);
+                }
             }
 
             var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id);
             string token = _jwtOptions.GenerateJwtToken(registerUser.Id, registerUser.PhoneNumber ?? registerUser.Email!, selectedRole.Name, permissions);
             string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id });
+
+            if (tx is not null)
+            {
+                await tx.CommitAsync();
+            }
 
             return Result<LoginResponseDto>.Success(new LoginResponseDto
             {
@@ -146,9 +199,16 @@ public class AuthService : IAuthService
                 return Result<LoginResponseDto>.Failure("A user with this information already exists.");
             }
 
+            await using var tx = await BeginRelationalTransactionAsync();
+
             var otpResult = await VerifyRegisterOtp(reqModel.Email, reqModel.Otp, mode);
             if (otpResult.IsFailure)
             {
+                if (tx is not null)
+                {
+                    await tx.CommitAsync();
+                }
+
                 return Result<LoginResponseDto>.Failure(otpResult.Message);
             }
 
@@ -160,16 +220,23 @@ public class AuthService : IAuthService
                 reqModel.ContactPhoneNumber,
                 selectedRole.Id);
 
-            var verifiedOtp = otpResult.Data;
-            if (verifiedOtp is not null && verifiedOtp.UserId is null)
+            if (otpResult.Data.HasValue)
             {
-                verifiedOtp.UserId = registerUser.Id;
-                await _dbContext.SaveChangesAsync();
+                var attachResult = await _otpService.AttachUserAsync(otpResult.Data.Value, registerUser.Id);
+                if (attachResult.IsFailure)
+                {
+                    return Result<LoginResponseDto>.Failure(attachResult.Message);
+                }
             }
 
             var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id);
             string token = _jwtOptions.GenerateJwtToken(registerUser.Id, registerUser.PhoneNumber ?? registerUser.Email!, selectedRole.Name, permissions);
             string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id });
+
+            if (tx is not null)
+            {
+                await tx.CommitAsync();
+            }
 
             return Result<LoginResponseDto>.Success(new LoginResponseDto
             {
@@ -267,47 +334,35 @@ public class AuthService : IAuthService
     }
 
     /// <summary>
-    /// Verifies the registration OTP when the active login mode requires email verification.
-    /// Returns the consumed OTP (to be linked to the new user), or null data when no verification is needed.
+    /// Delegates registration OTP verification to <see cref="IOtpService"/> when the active login mode requires email verification.
+    /// Returns the verified OTP identifier (to be linked to the new user), or null data when no verification is needed.
     /// </summary>
-    private async Task<Result<OtpCode?>> VerifyRegisterOtp(string? email, string? otpCode, LoginModeDto mode)
+    private async Task<Result<long?>> VerifyRegisterOtp(string? email, string? otpCode, LoginModeDto mode)
     {
         var requiresEmailVerification = mode.RequireEmailVerification && !string.IsNullOrWhiteSpace(email);
         if (!requiresEmailVerification)
         {
-            return Result<OtpCode?>.Success(null);
+            return Result<long?>.Success(null);
         }
 
-        if (string.IsNullOrWhiteSpace(otpCode) || otpCode.Length < 6)
+        var verifyResult = await _otpService.Verify(new VerifyOtpDto
         {
-            return Result<OtpCode?>.Failure("Invalid or expired OTP.");
-        }
+            Destination = email,
+            Channel = OtpChannels.Email,
+            Purpose = OtpPurposes.VerifyEmail,
+            Code = otpCode
+        });
 
-        var now = DateTime.UtcNow;
-        var otp = await _dbContext.OtpCodes
-            .OrderByDescending(x => x.CreatedAt)
-            .FirstOrDefaultAsync(x => x.Destination == email && x.Channel == OtpChannels.Email && x.Purpose == OtpPurposes.VerifyEmail);
+        return verifyResult.IsSuccess
+            ? Result<long?>.Success(verifyResult.Data)
+            : Result<long?>.Failure(verifyResult.Message);
+    }
 
-        if (otp is null || otp.IsUsed || otp.RevokedAt is not null || otp.ExpiresAt <= now || otp.FailedAttemptCount >= otp.MaxAttemptCount)
-        {
-            return Result<OtpCode?>.Failure("Invalid or expired OTP.");
-        }
-
-        if (_otpHasher.VerifyHashedPassword(otp, otp.CodeHash, otpCode) == PasswordVerificationResult.Failed)
-        {
-            otp.FailedAttemptCount++;
-            if (otp.FailedAttemptCount >= otp.MaxAttemptCount)
-            {
-                otp.RevokedAt = now;
-            }
-
-            await _dbContext.SaveChangesAsync();
-            return Result<OtpCode?>.Failure("Invalid or expired OTP.");
-        }
-
-        otp.IsUsed = true;
-        otp.UsedAt = now;
-        return Result<OtpCode?>.Success(otp);
+    private async Task<IDbContextTransaction?> BeginRelationalTransactionAsync()
+    {
+        return _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync()
+            : null;
     }
 
     private async Task<UserEntity> CreateUserAsync(
@@ -452,30 +507,27 @@ public class AuthService : IAuthService
                 return Result.Failure("Invalid request or expired OTP.");
             }
 
-            var now = DateTime.UtcNow;
-            var otp = await _dbContext.OtpCodes
-                .OrderByDescending(x => x.CreatedAt)
-                .FirstOrDefaultAsync(x => x.Destination == email && x.Channel == OtpChannels.Email && x.Purpose == OtpPurposes.ResetPassword);
+            await using var tx = await BeginRelationalTransactionAsync();
 
-            if (otp == null || otp.IsUsed || otp.RevokedAt != null || otp.ExpiresAt <= now || otp.FailedAttemptCount >= otp.MaxAttemptCount)
+            var otpResult = await _otpService.Verify(new VerifyOtpDto
             {
-                return Result.Failure("Invalid or expired OTP.");
-            }
+                Destination = email,
+                Channel = OtpChannels.Email,
+                Purpose = OtpPurposes.ResetPassword,
+                Code = otpCode
+            });
 
-            if (_otpHasher.VerifyHashedPassword(otp, otp.CodeHash, otpCode) == PasswordVerificationResult.Failed)
+            if (otpResult.IsFailure)
             {
-                otp.FailedAttemptCount++;
-                if (otp.FailedAttemptCount >= otp.MaxAttemptCount)
+                if (tx is not null)
                 {
-                    otp.RevokedAt = now;
+                    await tx.CommitAsync();
                 }
-                await _dbContext.SaveChangesAsync();
-                return Result.Failure("Invalid or expired OTP.");
+
+                return Result.Failure(otpResult.Message);
             }
 
-            otp.IsUsed = true;
-            otp.UsedAt = now;
-
+            var now = DateTime.UtcNow;
             user.Password = _passwordHasher.HashPasswordSafe(user, normalizedPassword);
             user.UpdatedAt = now;
 
@@ -488,6 +540,11 @@ public class AuthService : IAuthService
             }
 
             await _dbContext.SaveChangesAsync();
+
+            if (tx is not null)
+            {
+                await tx.CommitAsync();
+            }
 
             return Result.Success("Password reset successful. Please log in with your new password.");
         }
@@ -531,30 +588,27 @@ public class AuthService : IAuthService
                 return Result.Failure("User does not have a registered email address for verification.");
             }
 
-            var now = DateTime.UtcNow;
-            var otp = await _dbContext.OtpCodes
-                .OrderByDescending(x => x.CreatedAt)
-                .FirstOrDefaultAsync(x => x.Destination == user.Email && x.Channel == OtpChannels.Email && x.Purpose == OtpPurposes.ChangePassword);
+            await using var tx = await BeginRelationalTransactionAsync();
 
-            if (otp == null || otp.IsUsed || otp.RevokedAt != null || otp.ExpiresAt <= now || otp.FailedAttemptCount >= otp.MaxAttemptCount)
+            var otpResult = await _otpService.Verify(new VerifyOtpDto
             {
-                return Result.Failure("Invalid or expired OTP.");
-            }
+                Destination = user.Email,
+                Channel = OtpChannels.Email,
+                Purpose = OtpPurposes.ChangePassword,
+                Code = otpCode
+            });
 
-            if (_otpHasher.VerifyHashedPassword(otp, otp.CodeHash, otpCode) == PasswordVerificationResult.Failed)
+            if (otpResult.IsFailure)
             {
-                otp.FailedAttemptCount++;
-                if (otp.FailedAttemptCount >= otp.MaxAttemptCount)
+                if (tx is not null)
                 {
-                    otp.RevokedAt = now;
+                    await tx.CommitAsync();
                 }
-                await _dbContext.SaveChangesAsync();
-                return Result.Failure("Invalid or expired OTP.");
+
+                return Result.Failure(otpResult.Message);
             }
 
-            otp.IsUsed = true;
-            otp.UsedAt = now;
-
+            var now = DateTime.UtcNow;
             user.Password = _passwordHasher.HashPasswordSafe(user, normalizedNewPassword);
             user.UpdatedAt = now;
 
@@ -567,6 +621,11 @@ public class AuthService : IAuthService
             }
 
             await _dbContext.SaveChangesAsync();
+
+            if (tx is not null)
+            {
+                await tx.CommitAsync();
+            }
 
             return Result.Success("Password changed successfully.");
         }

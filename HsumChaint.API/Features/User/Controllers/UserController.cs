@@ -78,7 +78,7 @@ namespace HsumChaint.API.Features.User.Controllers
         [HasPermission(Permissions.Users.Manage)]
         public async Task<IActionResult> DeleteUser(int id)
         {
-            var deletedResult = await _userService.DeleteUser(id);
+            var deletedResult = await _userService.DeleteUser(id, User.GetCurrentUserId());
 
             return deletedResult.ToActionResult();
         }

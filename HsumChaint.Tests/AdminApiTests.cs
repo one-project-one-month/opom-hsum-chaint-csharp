@@ -172,15 +172,14 @@ public class AdminApiTests
         });
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
 
-        // Send requests with a dedicated mock client IP
-        var testIp = "192.0.2.99";
-        client.DefaultRequestHeaders.Add("X-Forwarded-For", testIp);
-
+        // Rotate spoofed X-Forwarded-For headers to verify untrusted headers cannot bypass rate limiting.
         HttpResponseMessage? lastResponse = null;
         for (int i = 0; i < 61; i++)
         {
             lastResponse?.Dispose();
-            lastResponse = await client.GetAsync("/api/v1/donations/public?pageNumber=1&pageSize=1");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/donations/statuses");
+            request.Headers.Add("X-Forwarded-For", $"192.0.2.{(i % 250) + 1}");
+            lastResponse = await client.SendAsync(request);
             if (lastResponse.StatusCode == HttpStatusCode.TooManyRequests)
                 break;
         }

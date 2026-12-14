@@ -47,10 +47,7 @@ public partial class AdminController
     [HttpDelete("users/{id:int}")]
     public async Task<IActionResult> DeactivateUser(int id, [FromServices] IUserService service)
     {
-        if (id == User.GetCurrentUserId()) return BadRequest(Result.Failure("You cannot deactivate your own account."));
-        if (await db.MonasteryMembers.AnyAsync(m => m.UserId == id && m.IsOwner == true && m.MonasterySpace != null && !m.MonasterySpace.IsDeleted))
-            return BadRequest(Result.Failure("A monastery owner cannot be deactivated while owning an active monastery."));
-        return (await service.DeleteUser(id)).ToActionResult();
+        return (await service.DeleteUser(id, User.GetCurrentUserId())).ToActionResult();
     }
 
     [HttpGet("invitations")]
@@ -98,10 +95,28 @@ public partial class AdminController
         if (!await db.Users.AnyAsync(u => u.Id == request.UserId && u.IsDeleted == false))
             return NotFound(Result.Failure("User not found."));
         // Admin announcements are database notifications. Push delivery is not implied.
-        db.Notifications.Add(new HsumChaint.Database.Models.Notification { UserId = request.UserId, Type = request.Type,
-            Message = request.Message.Trim(), IsRead = false, IsDeleted = false, CreatedAt = DateTime.UtcNow });
+        var notification = new HsumChaint.Database.Models.Notification
+        {
+            UserId = request.UserId,
+            Type = request.Type,
+            Message = request.Message.Trim(),
+            IsRead = false,
+            IsDeleted = false,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Notifications.Add(notification);
         await db.SaveChangesAsync();
-        return Ok(Result.Success("Notification created."));
+        return Ok(Result<object>.Success(
+            new
+            {
+                notification.Id,
+                notification.UserId,
+                notification.Type,
+                notification.Message,
+                notification.IsRead,
+                notification.CreatedAt
+            },
+            "Notification created."));
     }
 
     [HttpPatch("notifications/{id:int}/read")]
