@@ -1,5 +1,7 @@
 ﻿using System.Text.RegularExpressions;
 using HsumChaint.Domain.Features.Auth.DTOs;
+using HsumChaint.Domain.Features.Auth.ServiceInterfaces;
+using HsumChaint.Domain.Features.Auth.Services;
 using HsumChaint.Shared;
 using HsumChaint.Shared.Authorization;
 
@@ -12,6 +14,17 @@ public sealed class AuthValidationPolicy
 {
     private const string PhoneDigitsPattern = @"^\+?[0-9]+$";
     private const string AsciiPasswordPattern = @"^[\x21-\x7E]+$";
+    private readonly ILoginModeResolver _loginModeResolver;
+
+    public AuthValidationPolicy()
+        : this(LoginModeResolver.CreateDefault())
+    {
+    }
+
+    public AuthValidationPolicy(ILoginModeResolver loginModeResolver)
+    {
+        _loginModeResolver = loginModeResolver;
+    }
 
     /// <summary>
     /// Normalizes and validates a Monk registration request against the active login mode.
@@ -146,8 +159,13 @@ public sealed class AuthValidationPolicy
         normalizedIdentifier = trimmedIdentifier.ToLowerInvariant();
         isEmail = normalizedIdentifier.Contains('@');
 
-        if ((isEmail && activeMode.Code == LoginModeCodes.PhoneOnly)
-            || (!isEmail && activeMode.Code == LoginModeCodes.EmailOnly))
+        var providerResult = _loginModeResolver.Resolve(activeMode.Code);
+        if (providerResult.IsFailure || providerResult.Data is null)
+        {
+            return Result.Failure(providerResult.Message);
+        }
+
+        if (providerResult.Data.ValidateLoginIdentifier(isEmail).IsFailure)
         {
             return Result.Failure(GetInvalidCredentialsMessage(normalizedIdentifier, legacyPhoneNumberProvided));
         }
@@ -244,18 +262,23 @@ public sealed class AuthValidationPolicy
         return "Phone number or password incorrect!";
     }
 
-    private static Result ValidateCommonRegisterFields(
+    private Result ValidateCommonRegisterFields(
         string? phoneNumber,
         string? email,
         string? contactPhoneNumber,
         string password,
         LoginModeDto activeMode)
     {
-        if ((activeMode.Code == LoginModeCodes.PhoneOnly && phoneNumber is null)
-            || (activeMode.Code == LoginModeCodes.EmailOnly && email is null)
-            || (activeMode.Code == LoginModeCodes.PhoneOrEmail && phoneNumber is null && email is null))
+        var providerResult = _loginModeResolver.Resolve(activeMode.Code);
+        if (providerResult.IsFailure || providerResult.Data is null)
         {
-            return Result.Failure("The active login mode requires a valid phone number or email address.");
+            return Result.Failure(providerResult.Message);
+        }
+
+        var contactResult = providerResult.Data.ValidateRequiredContact(phoneNumber, email);
+        if (contactResult.IsFailure)
+        {
+            return contactResult;
         }
 
         if (!email.IsValidEmail())
