@@ -36,6 +36,7 @@ public class AuthLogoutEndpointTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         RbacTestData.Seed(db);
+        db.LoginModes.Add(new LoginMode { Id = 1, Code = HsumChaint.Domain.Features.Auth.LoginModeCodes.PhoneOnly, DisplayName = "Phone only", IsActive = true });
         var user = new User { Id = 201, Name = "Logout User", PhoneNumber = "09100000201", RoleId = 3, IsDeleted = false };
         user.Password = new PasswordHasher<User>().HashPassword(user, "Test-password-only");
         db.Users.Add(user);

@@ -36,6 +36,7 @@ public class AdminApiTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         RbacTestData.Seed(db);
+        db.LoginModes.Add(new LoginMode { Id = 1, Code = HsumChaint.Domain.Features.Auth.LoginModeCodes.PhoneOnly, DisplayName = "Phone only", IsActive = true });
         var admin = new User { Id = 101, Name = "Admin fixture", PhoneNumber = "09100000101", RoleId = 1, IsDeleted = false };
         var donor = new User { Id = 102, Name = "Donor fixture", PhoneNumber = "09100000102", RoleId = 3, IsDeleted = false };
         foreach (var user in new[] { admin, donor })
