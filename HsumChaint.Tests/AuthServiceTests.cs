@@ -671,7 +671,7 @@ public class AuthServiceTests
 
     private sealed class NoOpEmailSender : HsumChaint.Domain.Features.Auth.ServiceInterfaces.IEmailSender
     {
-        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null) => Task.CompletedTask;
+        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class NoOpMediator : MediatR.IMediator

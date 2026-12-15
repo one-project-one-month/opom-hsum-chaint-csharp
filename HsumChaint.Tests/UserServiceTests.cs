@@ -131,11 +131,11 @@ public class UserServiceTests
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(userClaims, "test")) }
         };
 
-        var ownResult = await controller.GetUserInvitationList(3, new());
+        var ownResult = await controller.GetUserInvitationList(3, new(), CancellationToken.None);
         Assert.IsType<OkObjectResult>(ownResult);
 
         // 2. User 3 viewing User 4's invitations -> Forbid (403)
-        var otherResult = await controller.GetUserInvitationList(4, new());
+        var otherResult = await controller.GetUserInvitationList(4, new(), CancellationToken.None);
         Assert.IsType<ForbidResult>(otherResult);
 
         // 3. Admin viewing User 4's invitations -> OK (200)
@@ -150,7 +150,7 @@ public class UserServiceTests
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(adminClaims, "test")) }
         };
 
-        var adminResult = await controller.GetUserInvitationList(4, new());
+        var adminResult = await controller.GetUserInvitationList(4, new(), CancellationToken.None);
         Assert.IsType<OkObjectResult>(adminResult);
     }
 
@@ -188,7 +188,7 @@ public class UserServiceTests
         {
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(userClaims, "test")) }
         };
-        var otherResult = await controller.DeleteMonkProfile(10);
+        var otherResult = await controller.DeleteMonkProfile(10, CancellationToken.None);
         Assert.IsType<ForbidResult>(otherResult);
 
         // 2. User 10 (the monk owner themselves) -> OK (200)
@@ -201,7 +201,7 @@ public class UserServiceTests
         {
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(monkClaims, "test")) }
         };
-        var ownResult = await controller.DeleteMonkProfile(10);
+        var ownResult = await controller.DeleteMonkProfile(10, CancellationToken.None);
         Assert.IsType<OkObjectResult>(ownResult);
 
         // 3. Admin (Id = 1) -> OK (200) after adding profile back
@@ -222,7 +222,7 @@ public class UserServiceTests
         {
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(adminClaims, "test")) }
         };
-        var adminResult = await controller.DeleteMonkProfile(10);
+        var adminResult = await controller.DeleteMonkProfile(10, CancellationToken.None);
         Assert.IsType<OkObjectResult>(adminResult);
     }
 
@@ -243,7 +243,7 @@ public class UserServiceTests
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(monkClaims, "test")) }
         };
 
-        var result = await controller.UpdateMonkProfile(10, null);
+        var result = await controller.UpdateMonkProfile(10, null, CancellationToken.None);
         Assert.IsType<BadRequestObjectResult>(result);
     }
 

@@ -256,7 +256,7 @@ public class OtpServiceStrategyTests
 
         public bool IsDestinationValid(string destination) => _isDestinationValid;
 
-        public Task SendOtpAsync(string destination, string otp, DateTime expiresAt, string purpose)
+        public Task SendOtpAsync(string destination, string otp, DateTime expiresAt, string purpose, CancellationToken cancellationToken = default)
         {
             if (_throwOnSend)
             {
@@ -273,7 +273,7 @@ public class OtpServiceStrategyTests
 
     private sealed class StubLoginModeService : ILoginModeService
     {
-        public Task<Result<LoginMode>> GetActiveMode() =>
+        public Task<Result<LoginMode>> GetActiveMode(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<LoginMode>.Success(new LoginMode
             {
                 Code = LoginModeCodes.PhoneOrEmail,
@@ -281,8 +281,8 @@ public class OtpServiceStrategyTests
                 RequireEmailVerification = true
             }));
 
-        public Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes() => throw new NotSupportedException();
-        public Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class NoOpMediator : IMediator

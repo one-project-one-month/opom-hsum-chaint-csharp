@@ -95,6 +95,24 @@ public class NotificationServiceTests
         Assert.True((await dbContext.Notifications.FindAsync(9))!.IsDeleted);
     }
 
+    [Fact]
+    public async Task SendNotificationAndStore_ThrowsOperationCanceledException_WhenCanceled()
+    {
+        // Arrange
+        await using var dbContext = CreateDbContext();
+        var notificationService = new NotificationService(dbContext, Mock.Of<IFirebaseNotificationProvider>());
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        // Act
+        Task Act() => notificationService.SendNotificationAndStore(
+            new CreateNotificationRequestDto { UserId = 1, NotificationType = "donation", Message = "Test" },
+            cts.Token);
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(Act);
+    }
+
     private static AppDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
