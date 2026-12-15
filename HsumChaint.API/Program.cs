@@ -99,7 +99,7 @@ app.UseExceptionHandler(exceptionApp =>
     {
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsJsonAsync(Result.Failure("An unexpected error occurred."));
+        await context.Response.WriteAsJsonAsync(Result.Failure("An unexpected error occurred."), context.RequestAborted);
     });
 });
 

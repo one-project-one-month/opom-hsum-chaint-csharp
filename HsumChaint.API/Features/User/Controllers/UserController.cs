@@ -23,29 +23,29 @@ namespace HsumChaint.API.Features.User.Controllers
 
         [HttpGet]
         [HasPermission(Permissions.Users.View)]
-        public async Task<IActionResult> GetAllUsers([FromQuery] PaginationRequest pagination)
+        public async Task<IActionResult> GetAllUsers([FromQuery] PaginationRequest pagination, CancellationToken cancellationToken)
         {
-            var userList = await _userService.GetAllUsers(pagination);
+            var userList = await _userService.GetAllUsers(pagination, cancellationToken);
 
             return userList.ToActionResult();
         }
 
         [HttpGet("{id}")]
-        public async Task<IActionResult> GetUser(int id)
+        public async Task<IActionResult> GetUser(int id, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
                 return Forbid();
             }
 
-            var user = await _userService.GetUser(id);
+            var user = await _userService.GetUser(id, cancellationToken);
 
             return user.ToActionResult();
         }
 
         [HttpPut]
         [HasPermission(Permissions.Users.Update)]
-        public async Task<IActionResult> PutUser(UserDto user)
+        public async Task<IActionResult> PutUser(UserDto user, CancellationToken cancellationToken)
         {
             var currentUserId = User.GetCurrentUserId();
             if (!currentUserId.HasValue)
@@ -62,23 +62,23 @@ namespace HsumChaint.API.Features.User.Controllers
                 }
 
                 // Normal users cannot elevate or alter their role
-                var existingUser = await _userService.GetUser(user.Id);
+                var existingUser = await _userService.GetUser(user.Id, cancellationToken);
                 if (existingUser.Data != null)
                 {
                     user.RoleId = existingUser.Data.RoleId;
                 }
             }
 
-            var updatedResult = await _userService.PutUser(user);
+            var updatedResult = await _userService.PutUser(user, cancellationToken);
 
             return updatedResult.ToActionResult();
         }
 
         [HttpDelete("{id}")]
         [HasPermission(Permissions.Users.Manage)]
-        public async Task<IActionResult> DeleteUser(int id)
+        public async Task<IActionResult> DeleteUser(int id, CancellationToken cancellationToken)
         {
-            var deletedResult = await _userService.DeleteUser(id, User.GetCurrentUserId());
+            var deletedResult = await _userService.DeleteUser(id, User.GetCurrentUserId(), cancellationToken);
 
             return deletedResult.ToActionResult();
         }
@@ -88,14 +88,14 @@ namespace HsumChaint.API.Features.User.Controllers
         // GET Invitations List received by user
         [HttpGet("{id}/invitations")]
         [HasPermission(Permissions.Invitation.View)]
-        public async Task<IActionResult> GetUserInvitationList(int id, [FromQuery] PaginationRequest pagination)
+        public async Task<IActionResult> GetUserInvitationList(int id, [FromQuery] PaginationRequest pagination, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
                 return Forbid();
             }
 
-            var invitationList = await _userService.GetUserInvitationList(id, pagination);
+            var invitationList = await _userService.GetUserInvitationList(id, pagination, cancellationToken);
 
             return invitationList.ToActionResult();
         }
@@ -103,14 +103,14 @@ namespace HsumChaint.API.Features.User.Controllers
         // GET Invitations Feed received by user (Mobile Cursor Pagination)
         [HttpGet("{id}/invitations/feed")]
         [HasPermission(Permissions.Invitation.View)]
-        public async Task<IActionResult> GetUserInvitationFeed(int id, [FromQuery] CursorPaginationRequest pagination)
+        public async Task<IActionResult> GetUserInvitationFeed(int id, [FromQuery] CursorPaginationRequest pagination, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
                 return Forbid();
             }
 
-            var invitationFeed = await _userService.GetUserInvitationFeed(id, pagination);
+            var invitationFeed = await _userService.GetUserInvitationFeed(id, pagination, cancellationToken);
 
             return invitationFeed.ToActionResult();
         }
@@ -118,14 +118,14 @@ namespace HsumChaint.API.Features.User.Controllers
         // GET List of Invitations sent by user
         [HttpGet("{id}/invited-by-list")]
         [HasPermission(Permissions.Invitation.View)]
-        public async Task<IActionResult> GetInvitedByOtherList(int id, [FromQuery] PaginationRequest pagination)
+        public async Task<IActionResult> GetInvitedByOtherList(int id, [FromQuery] PaginationRequest pagination, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
                 return Forbid();
             }
 
-            var invitedByOtherList = await _userService.GetInvitedByOtherList(id, pagination);
+            var invitedByOtherList = await _userService.GetInvitedByOtherList(id, pagination, cancellationToken);
 
             return invitedByOtherList.ToActionResult();
         }
@@ -137,14 +137,14 @@ namespace HsumChaint.API.Features.User.Controllers
         // GET Notification List for user
         [HttpGet("{id}/notification")]
         [HasPermission(Permissions.Notification.View)]
-        public async Task<IActionResult> GetUserNotificationList(int id, [FromQuery] PaginationRequest pagination)
+        public async Task<IActionResult> GetUserNotificationList(int id, [FromQuery] PaginationRequest pagination, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
                 return Forbid();
             }
 
-            var notificationList = await _userService.GetUserNotificationList(id, pagination);
+            var notificationList = await _userService.GetUserNotificationList(id, pagination, cancellationToken);
 
             return notificationList.ToActionResult();
         }
@@ -152,14 +152,14 @@ namespace HsumChaint.API.Features.User.Controllers
         // GET Notification Feed for user (Mobile Cursor)
         [HttpGet("{id}/notification/feed")]
         [HasPermission(Permissions.Notification.View)]
-        public async Task<IActionResult> GetUserNotificationFeed(int id, [FromQuery] CursorPaginationRequest pagination)
+        public async Task<IActionResult> GetUserNotificationFeed(int id, [FromQuery] CursorPaginationRequest pagination, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
                 return Forbid();
             }
 
-            var notificationFeed = await _userService.GetUserNotificationFeed(id, pagination);
+            var notificationFeed = await _userService.GetUserNotificationFeed(id, pagination, cancellationToken);
 
             return notificationFeed.ToActionResult();
         }
@@ -167,14 +167,14 @@ namespace HsumChaint.API.Features.User.Controllers
         // DELETE Notification List for user
         [HttpDelete("{id}/notification")]
         [HasPermission(Permissions.Notification.Manage)]
-        public async Task<IActionResult> DeleteUserNotificationList(int id)
+        public async Task<IActionResult> DeleteUserNotificationList(int id, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id, Permissions.Users.Manage))
             {
                 return Forbid();
             }
 
-            var deletedNotificationResult = await _userService.DeleteUserNotificationList(id);
+            var deletedNotificationResult = await _userService.DeleteUserNotificationList(id, cancellationToken);
 
             return deletedNotificationResult.ToActionResult();
         }
@@ -184,7 +184,7 @@ namespace HsumChaint.API.Features.User.Controllers
         #region MonkProfile
 
         [HttpGet("{id}/monk-profile")]
-        public async Task<IActionResult> GetMonkProfile(int id)
+        public async Task<IActionResult> GetMonkProfile(int id, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
@@ -192,12 +192,12 @@ namespace HsumChaint.API.Features.User.Controllers
             }
 
             var currentUserId = User.GetCurrentUserId();
-            var response = await _userService.GetMonkProfile(currentUserId ?? 0, id);
+            var response = await _userService.GetMonkProfile(currentUserId ?? 0, id, cancellationToken);
             return response.ToActionResult();
         }
 
         [HttpPatch("{id}/monk-profile")]
-        public async Task<IActionResult> UpdateMonkProfile(int id, UpdateMonkProfileRequestDto? request)
+        public async Task<IActionResult> UpdateMonkProfile(int id, UpdateMonkProfileRequestDto? request, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
@@ -210,12 +210,12 @@ namespace HsumChaint.API.Features.User.Controllers
             }
 
             var currentUserId = User.GetCurrentUserId();
-            var response = await _userService.UpdateMonkProfile(currentUserId ?? 0, id, request);
+            var response = await _userService.UpdateMonkProfile(currentUserId ?? 0, id, request, cancellationToken);
             return response.ToActionResult();
         }
 
         [HttpDelete("{id}/monk-profile")]
-        public async Task<IActionResult> DeleteMonkProfile(int id)
+        public async Task<IActionResult> DeleteMonkProfile(int id, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id, Permissions.Users.Manage))
             {
@@ -223,7 +223,7 @@ namespace HsumChaint.API.Features.User.Controllers
             }
 
             var currentUserId = User.GetCurrentUserId();
-            var response = await _userService.DeleteMonkProfile(currentUserId ?? 0, id);
+            var response = await _userService.DeleteMonkProfile(currentUserId ?? 0, id, cancellationToken);
             return response.ToActionResult();
         }
 
@@ -232,7 +232,7 @@ namespace HsumChaint.API.Features.User.Controllers
         #region UserSettings
 
         [HttpGet("{id}/settings")]
-        public async Task<IActionResult> GetUserSettings(int id)
+        public async Task<IActionResult> GetUserSettings(int id, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
@@ -240,12 +240,12 @@ namespace HsumChaint.API.Features.User.Controllers
             }
 
             var currentUserId = User.GetCurrentUserId();
-            var response = await _userService.GetUserSettings(currentUserId ?? 0, id);
+            var response = await _userService.GetUserSettings(currentUserId ?? 0, id, cancellationToken);
             return response.ToActionResult();
         }
 
         [HttpPut("{id}/settings")]
-        public async Task<IActionResult> UpdateUserSettings(int id, UpdateUserSettingRequestDto request)
+        public async Task<IActionResult> UpdateUserSettings(int id, UpdateUserSettingRequestDto request, CancellationToken cancellationToken)
         {
             if (!CanAccessUserResource(id))
             {
@@ -253,7 +253,7 @@ namespace HsumChaint.API.Features.User.Controllers
             }
 
             var currentUserId = User.GetCurrentUserId();
-            var response = await _userService.UpdateUserSettings(currentUserId ?? 0, id, request);
+            var response = await _userService.UpdateUserSettings(currentUserId ?? 0, id, request, cancellationToken);
             return response.ToActionResult();
         }
 

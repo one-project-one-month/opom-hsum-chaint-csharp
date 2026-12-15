@@ -15,30 +15,30 @@ namespace HsumChaint.API.Features.RolePermission.Controllers;
 public class SpaceRolesController(IRolePermissionService service) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> GetSpaceRoles([FromQuery] PaginationRequest pagination) =>
-        (await service.GetSpaceRoles(pagination)).ToActionResult();
+    public async Task<IActionResult> GetSpaceRoles([FromQuery] PaginationRequest pagination, CancellationToken cancellationToken) =>
+        (await service.GetSpaceRoles(pagination, cancellationToken)).ToActionResult();
 
     [HttpGet("{id:int}")]
-    public async Task<IActionResult> GetSpaceRole(int id) =>
-        (await service.GetSpaceRole(id)).ToActionResult();
+    public async Task<IActionResult> GetSpaceRole(int id, CancellationToken cancellationToken) =>
+        (await service.GetSpaceRole(id, cancellationToken)).ToActionResult();
 
     [HttpPost, HasPermission(Permissions.Roles.Manage)]
-    public async Task<IActionResult> CreateSpaceRole(CreateSpaceRoleRequestDto request) =>
-        (await service.CreateSpaceRole(request)).ToActionResult();
+    public async Task<IActionResult> CreateSpaceRole(CreateSpaceRoleRequestDto request, CancellationToken cancellationToken) =>
+        (await service.CreateSpaceRole(request, cancellationToken)).ToActionResult();
 
     [HttpPut("{id:int}"), HasPermission(Permissions.Roles.Manage)]
-    public async Task<IActionResult> UpdateSpaceRole(int id, UpdateSpaceRoleRequestDto request) =>
-        (await service.UpdateSpaceRole(id, request)).ToActionResult();
+    public async Task<IActionResult> UpdateSpaceRole(int id, UpdateSpaceRoleRequestDto request, CancellationToken cancellationToken) =>
+        (await service.UpdateSpaceRole(id, request, cancellationToken)).ToActionResult();
 
     [HttpDelete("{id:int}"), HasPermission(Permissions.Roles.Manage)]
-    public async Task<IActionResult> DeleteSpaceRole(int id) =>
-        (await service.DeleteSpaceRole(id)).ToActionResult();
+    public async Task<IActionResult> DeleteSpaceRole(int id, CancellationToken cancellationToken) =>
+        (await service.DeleteSpaceRole(id, cancellationToken)).ToActionResult();
 
     [HttpPost("assign-permissions"), HasPermission(Permissions.Roles.Assign)]
-    public async Task<IActionResult> AssignSpacePermissions(AssignSpaceRolePermissionsRequestDto request) =>
-        (await service.AssignSpacePermissions(request)).ToActionResult();
+    public async Task<IActionResult> AssignSpacePermissions(AssignSpaceRolePermissionsRequestDto request, CancellationToken cancellationToken) =>
+        (await service.AssignSpacePermissions(request, cancellationToken)).ToActionResult();
 
     [HttpGet("/api/v1/space-permissions")]
-    public async Task<IActionResult> GetSpacePermissions([FromQuery] PaginationRequest pagination) =>
-        (await service.GetSpacePermissions(pagination)).ToActionResult();
+    public async Task<IActionResult> GetSpacePermissions([FromQuery] PaginationRequest pagination, CancellationToken cancellationToken) =>
+        (await service.GetSpacePermissions(pagination, cancellationToken)).ToActionResult();
 }

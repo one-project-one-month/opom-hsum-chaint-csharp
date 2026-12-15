@@ -30,7 +30,7 @@ public class NotificationsController : ControllerBase
     /// </summary>
     [Route("create")]
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateNotificationRequestDto requestModel)
+    public async Task<IActionResult> Create([FromBody] CreateNotificationRequestDto requestModel, CancellationToken cancellationToken)
     {
         if (requestModel == null || requestModel.UserId <= 0)
         {
@@ -42,7 +42,7 @@ public class NotificationsController : ControllerBase
             return Forbid();
         }
 
-        var notiResponse = await _notificationService.SendNotificationAndStore(requestModel);
+        var notiResponse = await _notificationService.SendNotificationAndStore(requestModel, cancellationToken);
         return notiResponse.ToActionResult();
     }
 
@@ -51,7 +51,7 @@ public class NotificationsController : ControllerBase
     /// </summary>
     [Route("read-noti")]
     [HttpPatch]
-    public async Task<IActionResult> ReadNoti([FromBody] ReadNotificationRequestDto requestModel)
+    public async Task<IActionResult> ReadNoti([FromBody] ReadNotificationRequestDto requestModel, CancellationToken cancellationToken)
     {
         if (requestModel == null || requestModel.NotificationId <= 0 || requestModel.UserId <= 0)
         {
@@ -63,7 +63,7 @@ public class NotificationsController : ControllerBase
             return Forbid();
         }
 
-        var response = await _notificationService.ReadNotification(requestModel);
+        var response = await _notificationService.ReadNotification(requestModel, cancellationToken);
         return response.ToActionResult();
     }
 
@@ -72,7 +72,7 @@ public class NotificationsController : ControllerBase
     /// </summary>
     [Route("delete")]
     [HttpDelete]
-    public async Task<IActionResult> Delete([FromBody] DeleteNotificationRequestDto requestModel)
+    public async Task<IActionResult> Delete([FromBody] DeleteNotificationRequestDto requestModel, CancellationToken cancellationToken)
     {
         if (requestModel == null || requestModel.NotificationId <= 0 || requestModel.UserId <= 0)
         {
@@ -84,7 +84,7 @@ public class NotificationsController : ControllerBase
             return Forbid();
         }
 
-        var response = await _notificationService.DeleteNotification(requestModel);
+        var response = await _notificationService.DeleteNotification(requestModel, cancellationToken);
         return response.ToActionResult();
     }
 
