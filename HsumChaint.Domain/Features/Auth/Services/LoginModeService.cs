@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Auth.DTOs;
@@ -27,11 +28,11 @@ public class LoginModeService : ILoginModeService
     }
 
     #region GetActiveMode
-    public async Task<Result<LoginMode>> GetActiveMode()
+    public async Task<Result<LoginMode>> GetActiveMode(CancellationToken cancellationToken = default)
     {
         try
         {
-            var mode = await _context.LoginModes.FirstOrDefaultAsync(x => x.IsActive);
+            var mode = await _context.LoginModes.FirstOrDefaultAsync(x => x.IsActive, cancellationToken);
             if (mode != null)
             {
                 return Result<LoginMode>.Success(mode);
@@ -39,7 +40,7 @@ public class LoginModeService : ILoginModeService
 
             return Result<LoginMode>.Success(_loginModeResolver.GetDefaultActiveMode());
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<LoginMode>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -47,7 +48,7 @@ public class LoginModeService : ILoginModeService
     #endregion
 
     #region GetAllModes
-    public async Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes()
+    public async Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes(CancellationToken cancellationToken = default)
     {
         try
         {
@@ -61,7 +62,7 @@ public class LoginModeService : ILoginModeService
                     RequirePhoneVerification = x.RequirePhoneVerification,
                     RequireEmailVerification = x.RequireEmailVerification
                 })
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             IReadOnlyList<LoginModeDto> result = modes.Count == 0
                 ? _loginModeResolver.GetDefaultModes()
@@ -69,7 +70,7 @@ public class LoginModeService : ILoginModeService
 
             return Result<IReadOnlyList<LoginModeDto>>.Success(result);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<IReadOnlyList<LoginModeDto>>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -77,7 +78,7 @@ public class LoginModeService : ILoginModeService
     #endregion
 
     #region UpdateActiveMode
-    public async Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request)
+    public async Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -93,14 +94,14 @@ public class LoginModeService : ILoginModeService
                 return configValidation;
             }
 
-            var modes = await _context.LoginModes.ToListAsync();
+            var modes = await _context.LoginModes.ToListAsync(cancellationToken);
             var selected = modes.FirstOrDefault(x => string.Equals(x.Code, providerResult.Data.Code, StringComparison.OrdinalIgnoreCase));
             if (selected == null)
             {
                 return Result.Failure("Invalid login mode code.");
             }
 
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
             foreach (var mode in modes)
             {
@@ -113,12 +114,12 @@ public class LoginModeService : ILoginModeService
             selected.UpdatedById = adminUserId;
             selected.UpdatedAt = DateTime.UtcNow;
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             return Result.Success("Login mode updated.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }

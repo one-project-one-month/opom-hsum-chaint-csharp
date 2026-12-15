@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace HsumChaint.Domain.Features.Auth.ServiceInterfaces;
@@ -27,5 +28,5 @@ public interface IOtpDeliveryStrategy
     /// <param name="otp">The plaintext one-time password code.</param>
     /// <param name="expiresAt">The UTC timestamp when the code expires.</param>
     /// <param name="purpose">The normalized OTP purpose.</param>
-    Task SendOtpAsync(string destination, string otp, DateTime expiresAt, string purpose);
+    Task SendOtpAsync(string destination, string otp, DateTime expiresAt, string purpose, CancellationToken cancellationToken = default);
 }

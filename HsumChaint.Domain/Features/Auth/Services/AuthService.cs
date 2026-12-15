@@ -51,41 +51,41 @@ public class AuthService : IAuthService
     #region Request OTP
 
     /// <inheritdoc />
-    public Task<Result<OtpResponseDto>> RequestRegisterOtp(PublicOtpRequestDto request)
+    public Task<Result<OtpResponseDto>> RequestRegisterOtp(PublicOtpRequestDto request, CancellationToken cancellationToken = default)
     {
         return _otpService.Request(new RequestOtpDto
         {
             Destination = request.Destination,
             Channel = OtpChannels.Email,
             Purpose = OtpPurposes.VerifyEmail
-        });
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<Result<OtpResponseDto>> ForgotPassword(PublicOtpRequestDto request)
+    public Task<Result<OtpResponseDto>> ForgotPassword(PublicOtpRequestDto request, CancellationToken cancellationToken = default)
     {
         return _otpService.Request(new RequestOtpDto
         {
             Destination = request.Destination,
             Channel = OtpChannels.Email,
             Purpose = OtpPurposes.ResetPassword
-        });
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<Result<OtpResponseDto>> RequestChangePasswordOtp(int userId)
+    public Task<Result<OtpResponseDto>> RequestChangePasswordOtp(int userId, CancellationToken cancellationToken = default)
     {
-        return _otpService.RequestChangePasswordOtp(userId);
+        return _otpService.RequestChangePasswordOtp(userId, cancellationToken);
     }
 
     #endregion
 
     #region Register Monk
-    public async Task<Result<LoginResponseDto>> RegisterMonk(RegisterMonkRequestDto reqModel)
+    public async Task<Result<LoginResponseDto>> RegisterMonk(RegisterMonkRequestDto reqModel, CancellationToken cancellationToken = default)
     {
         try
         {
-            var modeResult = await _loginModeService.GetActiveMode();
+            var modeResult = await _loginModeService.GetActiveMode(cancellationToken);
             if (modeResult.IsFailure || modeResult.Data is null)
             {
                 return Result<LoginResponseDto>.Failure(modeResult.Message);
@@ -98,26 +98,26 @@ public class AuthService : IAuthService
                 return Result<LoginResponseDto>.Failure(validationResult.Message);
             }
 
-            var selectedRole = await GetActiveRoleAsync(SystemRoles.MonkId);
+            var selectedRole = await GetActiveRoleAsync(SystemRoles.MonkId, cancellationToken);
             if (selectedRole is null)
             {
                 return Result<LoginResponseDto>.Failure("Role not found.");
             }
 
-            var existingUser = await FindExistingUserAsync(reqModel.PhoneNumber, reqModel.Email);
+            var existingUser = await FindExistingUserAsync(reqModel.PhoneNumber, reqModel.Email, cancellationToken);
             if (existingUser is not null)
             {
                 return Result<LoginResponseDto>.Failure("A user with this information already exists.");
             }
 
-            await using var tx = await BeginRelationalTransactionAsync();
+            await using var tx = await BeginRelationalTransactionAsync(cancellationToken);
 
-            var otpResult = await VerifyRegisterOtp(reqModel.Email, reqModel.Otp, mode);
+            var otpResult = await VerifyRegisterOtp(reqModel.Email, reqModel.Otp, mode, cancellationToken);
             if (otpResult.IsFailure)
             {
                 if (tx is not null)
                 {
-                    await tx.CommitAsync();
+                    await tx.CommitAsync(cancellationToken);
                 }
 
                 return Result<LoginResponseDto>.Failure(otpResult.Message);
@@ -129,26 +129,27 @@ public class AuthService : IAuthService
                 reqModel.Password,
                 reqModel.Email,
                 reqModel.ContactPhoneNumber,
-                selectedRole.Id);
+                selectedRole.Id,
+                cancellationToken);
 
-            await CreateMonkProfileAsync(registerUser.Id, reqModel.MonasteryName, reqModel.MonasteryAddress);
+            await CreateMonkProfileAsync(registerUser.Id, reqModel.MonasteryName, reqModel.MonasteryAddress, cancellationToken);
 
             if (otpResult.Data.HasValue)
             {
-                var attachResult = await _otpService.AttachUserAsync(otpResult.Data.Value, registerUser.Id);
+                var attachResult = await _otpService.AttachUserAsync(otpResult.Data.Value, registerUser.Id, cancellationToken);
                 if (attachResult.IsFailure)
                 {
                     return Result<LoginResponseDto>.Failure(attachResult.Message);
                 }
             }
 
-            var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id);
+            var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id, cancellationToken);
             string token = _jwtOptions.GenerateJwtToken(registerUser.Id, registerUser.PhoneNumber ?? registerUser.Email!, selectedRole.Name, permissions);
-            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id });
+            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id }, cancellationToken);
 
             if (tx is not null)
             {
-                await tx.CommitAsync();
+                await tx.CommitAsync(cancellationToken);
             }
 
             return Result<LoginResponseDto>.Success(new LoginResponseDto
@@ -161,7 +162,7 @@ public class AuthService : IAuthService
                 RefreshToken = refreshToken
             }, "Register Successful");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<LoginResponseDto>.Failure($"application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -170,11 +171,11 @@ public class AuthService : IAuthService
 
     #region Register Donor
 
-    public async Task<Result<LoginResponseDto>> RegisterDonor(RegisterDonorRequestDto reqModel)
+    public async Task<Result<LoginResponseDto>> RegisterDonor(RegisterDonorRequestDto reqModel, CancellationToken cancellationToken = default)
     {
         try
         {
-            var modeResult = await _loginModeService.GetActiveMode();
+            var modeResult = await _loginModeService.GetActiveMode(cancellationToken);
             if (modeResult.IsFailure || modeResult.Data is null)
             {
                 return Result<LoginResponseDto>.Failure(modeResult.Message);
@@ -187,26 +188,26 @@ public class AuthService : IAuthService
                 return Result<LoginResponseDto>.Failure(validationResult.Message);
             }
 
-            var selectedRole = await GetActiveRoleAsync(SystemRoles.DonorId);
+            var selectedRole = await GetActiveRoleAsync(SystemRoles.DonorId, cancellationToken);
             if (selectedRole is null)
             {
                 return Result<LoginResponseDto>.Failure("Role not found.");
             }
 
-            var existingUser = await FindExistingUserAsync(reqModel.PhoneNumber, reqModel.Email);
+            var existingUser = await FindExistingUserAsync(reqModel.PhoneNumber, reqModel.Email, cancellationToken);
             if (existingUser is not null)
             {
                 return Result<LoginResponseDto>.Failure("A user with this information already exists.");
             }
 
-            await using var tx = await BeginRelationalTransactionAsync();
+            await using var tx = await BeginRelationalTransactionAsync(cancellationToken);
 
-            var otpResult = await VerifyRegisterOtp(reqModel.Email, reqModel.Otp, mode);
+            var otpResult = await VerifyRegisterOtp(reqModel.Email, reqModel.Otp, mode, cancellationToken);
             if (otpResult.IsFailure)
             {
                 if (tx is not null)
                 {
-                    await tx.CommitAsync();
+                    await tx.CommitAsync(cancellationToken);
                 }
 
                 return Result<LoginResponseDto>.Failure(otpResult.Message);
@@ -218,24 +219,25 @@ public class AuthService : IAuthService
                 reqModel.Password,
                 reqModel.Email,
                 reqModel.ContactPhoneNumber,
-                selectedRole.Id);
+                selectedRole.Id,
+                cancellationToken);
 
             if (otpResult.Data.HasValue)
             {
-                var attachResult = await _otpService.AttachUserAsync(otpResult.Data.Value, registerUser.Id);
+                var attachResult = await _otpService.AttachUserAsync(otpResult.Data.Value, registerUser.Id, cancellationToken);
                 if (attachResult.IsFailure)
                 {
                     return Result<LoginResponseDto>.Failure(attachResult.Message);
                 }
             }
 
-            var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id);
+            var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id, cancellationToken);
             string token = _jwtOptions.GenerateJwtToken(registerUser.Id, registerUser.PhoneNumber ?? registerUser.Email!, selectedRole.Name, permissions);
-            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id });
+            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id }, cancellationToken);
 
             if (tx is not null)
             {
-                await tx.CommitAsync();
+                await tx.CommitAsync(cancellationToken);
             }
 
             return Result<LoginResponseDto>.Success(new LoginResponseDto
@@ -248,7 +250,7 @@ public class AuthService : IAuthService
                 RefreshToken = refreshToken
             }, "Register Successful");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<LoginResponseDto>.Failure($"application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -256,11 +258,11 @@ public class AuthService : IAuthService
     #endregion
 
     #region Admin Create User
-    public async Task<Result<LoginResponseDto>> AdminCreateUser(AdminCreateUserRequestDto reqModel)
+    public async Task<Result<LoginResponseDto>> AdminCreateUser(AdminCreateUserRequestDto reqModel, CancellationToken cancellationToken = default)
     {
         try
         {
-            var modeResult = await _loginModeService.GetActiveMode();
+            var modeResult = await _loginModeService.GetActiveMode(cancellationToken);
             if (modeResult.IsFailure || modeResult.Data is null)
             {
                 return Result<LoginResponseDto>.Failure(modeResult.Message);
@@ -273,13 +275,13 @@ public class AuthService : IAuthService
                 return Result<LoginResponseDto>.Failure(validationResult.Message);
             }
 
-            var selectedRole = await GetActiveRoleAsync(reqModel.RoleId);
+            var selectedRole = await GetActiveRoleAsync(reqModel.RoleId, cancellationToken);
             if (selectedRole is null)
             {
                 return Result<LoginResponseDto>.Failure("Role not found.");
             }
 
-            var existingUser = await FindExistingUserAsync(reqModel.PhoneNumber, reqModel.Email);
+            var existingUser = await FindExistingUserAsync(reqModel.PhoneNumber, reqModel.Email, cancellationToken);
             if (existingUser is not null)
             {
                 return Result<LoginResponseDto>.Failure("A user with this information already exists.");
@@ -291,16 +293,17 @@ public class AuthService : IAuthService
                 reqModel.Password,
                 reqModel.Email,
                 reqModel.ContactPhoneNumber,
-                selectedRole.Id);
+                selectedRole.Id,
+                cancellationToken);
 
             if (selectedRole.Id == SystemRoles.MonkId)
             {
-                await CreateMonkProfileAsync(registerUser.Id, reqModel.MonasteryName, reqModel.MonasteryAddress);
+                await CreateMonkProfileAsync(registerUser.Id, reqModel.MonasteryName, reqModel.MonasteryAddress, cancellationToken);
             }
 
-            var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id);
+            var permissions = await _rolePermissionService.GetUserPermissions(registerUser.Id, cancellationToken);
             string token = _jwtOptions.GenerateJwtToken(registerUser.Id, registerUser.PhoneNumber ?? registerUser.Email!, selectedRole.Name, permissions);
-            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id });
+            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = registerUser.Id }, cancellationToken);
 
             return Result<LoginResponseDto>.Success(new LoginResponseDto
             {
@@ -312,7 +315,7 @@ public class AuthService : IAuthService
                 RefreshToken = refreshToken
             }, "Register Successful");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<LoginResponseDto>.Failure($"application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -321,23 +324,23 @@ public class AuthService : IAuthService
 
     #region Register Helpers
 
-    private async Task<Role?> GetActiveRoleAsync(int roleId)
+    private async Task<Role?> GetActiveRoleAsync(int roleId, CancellationToken cancellationToken)
     {
-        return await _dbContext.Roles.FirstOrDefaultAsync(r => r.Id == roleId && !r.IsDeleted);
+        return await _dbContext.Roles.FirstOrDefaultAsync(r => r.Id == roleId && !r.IsDeleted, cancellationToken);
     }
 
-    private async Task<UserEntity?> FindExistingUserAsync(string? phoneNumber, string? email)
+    private async Task<UserEntity?> FindExistingUserAsync(string? phoneNumber, string? email, CancellationToken cancellationToken)
     {
         return await _dbContext.Users.FirstOrDefaultAsync(x => x.IsDeleted == false
             && ((phoneNumber != null && x.PhoneNumber == phoneNumber)
-                || (email != null && x.Email == email)));
+                || (email != null && x.Email == email)), cancellationToken);
     }
 
     /// <summary>
     /// Delegates registration OTP verification to <see cref="IOtpService"/> when the active login mode requires email verification.
     /// Returns the verified OTP identifier (to be linked to the new user), or null data when no verification is needed.
     /// </summary>
-    private async Task<Result<long?>> VerifyRegisterOtp(string? email, string? otpCode, LoginModeDto mode)
+    private async Task<Result<long?>> VerifyRegisterOtp(string? email, string? otpCode, LoginModeDto mode, CancellationToken cancellationToken)
     {
         var requiresEmailVerification = mode.RequireEmailVerification && !string.IsNullOrWhiteSpace(email);
         if (!requiresEmailVerification)
@@ -351,17 +354,17 @@ public class AuthService : IAuthService
             Channel = OtpChannels.Email,
             Purpose = OtpPurposes.VerifyEmail,
             Code = otpCode
-        });
+        }, cancellationToken);
 
         return verifyResult.IsSuccess
             ? Result<long?>.Success(verifyResult.Data)
             : Result<long?>.Failure(verifyResult.Message);
     }
 
-    private async Task<IDbContextTransaction?> BeginRelationalTransactionAsync()
+    private async Task<IDbContextTransaction?> BeginRelationalTransactionAsync(CancellationToken cancellationToken)
     {
         return _dbContext.Database.IsRelational()
-            ? await _dbContext.Database.BeginTransactionAsync()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
     }
 
@@ -371,7 +374,8 @@ public class AuthService : IAuthService
         string password,
         string? email,
         string? contactPhoneNumber,
-        int roleId)
+        int roleId,
+        CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
         var registerUser = new UserEntity
@@ -388,14 +392,14 @@ public class AuthService : IAuthService
             IsDeleted = false
         };
 
-        await _dbContext.Users.AddAsync(registerUser);
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.Users.AddAsync(registerUser, cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
         return registerUser;
     }
 
-    private async Task CreateMonkProfileAsync(int userId, string? monasteryName, string? monasteryAddress)
+    private async Task CreateMonkProfileAsync(int userId, string? monasteryName, string? monasteryAddress, CancellationToken cancellationToken)
     {
-        var monkProfile = await _dbContext.MonkProfiles.FirstOrDefaultAsync(m => m.UserId == userId);
+        var monkProfile = await _dbContext.MonkProfiles.FirstOrDefaultAsync(m => m.UserId == userId, cancellationToken);
         if (monkProfile is null)
         {
             await _dbContext.MonkProfiles.AddAsync(new MonkProfile
@@ -403,7 +407,7 @@ public class AuthService : IAuthService
                 UserId = userId,
                 MonasteryName = monasteryName,
                 MonasteryAddress = monasteryAddress,
-            });
+            }, cancellationToken);
         }
         else
         {
@@ -411,17 +415,17 @@ public class AuthService : IAuthService
             monkProfile.MonasteryAddress = monasteryAddress;
         }
 
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     #endregion
 
     #region Login
-    public async Task<Result<LoginResponseDto>> Login(LoginRequestDto reqModel)
+    public async Task<Result<LoginResponseDto>> Login(LoginRequestDto reqModel, CancellationToken cancellationToken = default)
     {
         try
         {
-            var modeResult = await _loginModeService.GetActiveMode();
+            var modeResult = await _loginModeService.GetActiveMode(cancellationToken);
             if (modeResult.IsFailure || modeResult.Data is null)
             {
                 return Result<LoginResponseDto>.Failure(modeResult.Message);
@@ -441,7 +445,7 @@ public class AuthService : IAuthService
             }
 
             var existingUser = await _dbContext.Users.Include(u => u.Role)
-                .FirstOrDefaultAsync(x => x.IsDeleted == false && (isEmail ? x.Email == identifier : x.PhoneNumber == identifier));
+                .FirstOrDefaultAsync(x => x.IsDeleted == false && (isEmail ? x.Email == identifier : x.PhoneNumber == identifier), cancellationToken);
 
             if (existingUser == null || existingUser.Role == null || existingUser.Role.IsDeleted)
             {
@@ -455,7 +459,7 @@ public class AuthService : IAuthService
                 return Result<LoginResponseDto>.Failure(AuthValidationPolicy.GetInvalidCredentialsMessage(identifier, legacyPhoneNumberProvided));
             }
 
-            var permissions = await _rolePermissionService.GetUserPermissions(existingUser.Id);
+            var permissions = await _rolePermissionService.GetUserPermissions(existingUser.Id, cancellationToken);
 
             if ((isEmail && mode.RequireEmailVerification && existingUser.EmailVerifiedAt is null)
                 || (!isEmail && mode.RequirePhoneVerification && existingUser.PhoneVerifiedAt is null))
@@ -464,7 +468,7 @@ public class AuthService : IAuthService
             }
 
             string token = _jwtOptions.GenerateJwtToken(existingUser.Id, existingUser.PhoneNumber ?? existingUser.Email!, existingUser.Role.Name, permissions);
-            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = existingUser.Id });
+            string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = existingUser.Id }, cancellationToken);
 
             return Result<LoginResponseDto>.Success(new LoginResponseDto
             {
@@ -476,7 +480,7 @@ public class AuthService : IAuthService
                 RefreshToken = refreshToken
             }, "Login Successful");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<LoginResponseDto>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -486,7 +490,7 @@ public class AuthService : IAuthService
 
     #region ResetPassword
 
-    public async Task<Result> ResetPassword(ResetPasswordRequestDto request)
+    public async Task<Result> ResetPassword(ResetPasswordRequestDto request, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -501,13 +505,13 @@ public class AuthService : IAuthService
                 return validationResult;
             }
 
-            var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == email && u.IsDeleted == false);
+            var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == email && u.IsDeleted == false, cancellationToken);
             if (user == null)
             {
                 return Result.Failure("Invalid request or expired OTP.");
             }
 
-            await using var tx = await BeginRelationalTransactionAsync();
+            await using var tx = await BeginRelationalTransactionAsync(cancellationToken);
 
             var otpResult = await _otpService.Verify(new VerifyOtpDto
             {
@@ -515,13 +519,13 @@ public class AuthService : IAuthService
                 Channel = OtpChannels.Email,
                 Purpose = OtpPurposes.ResetPassword,
                 Code = otpCode
-            });
+            }, cancellationToken);
 
             if (otpResult.IsFailure)
             {
                 if (tx is not null)
                 {
-                    await tx.CommitAsync();
+                    await tx.CommitAsync(cancellationToken);
                 }
 
                 return Result.Failure(otpResult.Message);
@@ -533,22 +537,22 @@ public class AuthService : IAuthService
 
             var activeTokens = await _dbContext.RefreshTokens
                 .Where(r => r.UserId == user.Id && r.RevokedAt == null)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             foreach (var token in activeTokens)
             {
                 token.RevokedAt = now;
             }
 
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             if (tx is not null)
             {
-                await tx.CommitAsync();
+                await tx.CommitAsync(cancellationToken);
             }
 
             return Result.Success("Password reset successful. Please log in with your new password.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result.Failure($"Application layer err: {ex.Message}");
         }
@@ -558,7 +562,7 @@ public class AuthService : IAuthService
 
     #region ChangePassword
 
-    public async Task<Result> ChangePassword(int userId, ChangePasswordRequestDto request)
+    public async Task<Result> ChangePassword(int userId, ChangePasswordRequestDto request, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -572,7 +576,7 @@ public class AuthService : IAuthService
                 return validationResult;
             }
 
-            var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId && u.IsDeleted == false);
+            var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId && u.IsDeleted == false, cancellationToken);
             if (user == null)
             {
                 return Result.Failure("User not found.");
@@ -588,7 +592,7 @@ public class AuthService : IAuthService
                 return Result.Failure("User does not have a registered email address for verification.");
             }
 
-            await using var tx = await BeginRelationalTransactionAsync();
+            await using var tx = await BeginRelationalTransactionAsync(cancellationToken);
 
             var otpResult = await _otpService.Verify(new VerifyOtpDto
             {
@@ -596,13 +600,13 @@ public class AuthService : IAuthService
                 Channel = OtpChannels.Email,
                 Purpose = OtpPurposes.ChangePassword,
                 Code = otpCode
-            });
+            }, cancellationToken);
 
             if (otpResult.IsFailure)
             {
                 if (tx is not null)
                 {
-                    await tx.CommitAsync();
+                    await tx.CommitAsync(cancellationToken);
                 }
 
                 return Result.Failure(otpResult.Message);
@@ -614,22 +618,22 @@ public class AuthService : IAuthService
 
             var activeTokens = await _dbContext.RefreshTokens
                 .Where(r => r.UserId == user.Id && r.RevokedAt == null)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             foreach (var token in activeTokens)
             {
                 token.RevokedAt = now;
             }
 
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             if (tx is not null)
             {
-                await tx.CommitAsync();
+                await tx.CommitAsync(cancellationToken);
             }
 
             return Result.Success("Password changed successfully.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result.Failure($"Application layer err: {ex.Message}");
         }
@@ -639,25 +643,25 @@ public class AuthService : IAuthService
 
     #region RefreshTokens
 
-    public async Task<Result<LoginResponseDto>> RefreshTokens(RefreshTokenRequestDto request)
+    public async Task<Result<LoginResponseDto>> RefreshTokens(RefreshTokenRequestDto request, CancellationToken cancellationToken = default)
     {
         try
         {
-            var isValidRefreshToken = await IsValidRefreshToken(request.UserId, request.RefreshToken);
+            var isValidRefreshToken = await IsValidRefreshToken(request.UserId, request.RefreshToken, cancellationToken);
 
             if (isValidRefreshToken)
             {
                 var existingUser = await _dbContext.Users.Include(u => u.Role)
-                    .FirstOrDefaultAsync(x => x.Id == request.UserId && x.IsDeleted == false);
+                    .FirstOrDefaultAsync(x => x.Id == request.UserId && x.IsDeleted == false, cancellationToken);
 
                 if (existingUser == null || existingUser.Role == null || existingUser.Role.IsDeleted)
                 {
                     return Result<LoginResponseDto>.Failure("User not found");
                 }
 
-                var permissions = await _rolePermissionService.GetUserPermissions(existingUser.Id);
+                var permissions = await _rolePermissionService.GetUserPermissions(existingUser.Id, cancellationToken);
                 string token = _jwtOptions.GenerateJwtToken(existingUser.Id, existingUser.PhoneNumber ?? existingUser.Email!, existingUser.Role.Name, permissions);
-                string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = existingUser.Id });
+                string refreshToken = await GenerateAndSaveRefreshToken(new GenerateRefreshTokenDto { UserId = existingUser.Id }, cancellationToken);
 
                 return Result<LoginResponseDto>.Success(new LoginResponseDto
                 {
@@ -674,7 +678,7 @@ public class AuthService : IAuthService
                 return Result<LoginResponseDto>.Failure("Invalid or expired Refresh Token");
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<LoginResponseDto>.Failure($"application layer err: {ex.Message}");
         }
@@ -685,7 +689,7 @@ public class AuthService : IAuthService
     #region Logout
 
     /// <inheritdoc />
-    public async Task<Result> Logout(int? userId, string? refreshToken)
+    public async Task<Result> Logout(int? userId, string? refreshToken, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -704,7 +708,7 @@ public class AuthService : IAuthService
             {
                 var hashedToken = normalizedRefreshToken.HashToken();
                 var tokenByHash = await _dbContext.RefreshTokens
-                    .FirstOrDefaultAsync(r => r.RefreshToken1 == hashedToken);
+                    .FirstOrDefaultAsync(r => r.RefreshToken1 == hashedToken, cancellationToken);
 
                 if (tokenByHash != null)
                 {
@@ -724,7 +728,7 @@ public class AuthService : IAuthService
                 var uid = targetUserId.Value;
                 var userTokens = await _dbContext.RefreshTokens
                     .Where(r => r.UserId == uid && r.RevokedAt == null)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
 
                 tokensToRevoke.AddRange(userTokens);
             }
@@ -736,12 +740,12 @@ public class AuthService : IAuthService
 
             if (tokensToRevoke.Count > 0)
             {
-                await _dbContext.SaveChangesAsync();
+                await _dbContext.SaveChangesAsync(cancellationToken);
             }
 
             return Result.Success("Logged out successfully.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result.Failure($"Application layer err: {ex.Message}");
         }
@@ -754,7 +758,7 @@ public class AuthService : IAuthService
     /// <summary>
     /// Generates a new refresh token, hashes and persists it for the specified user, and returns the raw token.
     /// </summary>
-    public async Task<string> GenerateAndSaveRefreshToken(GenerateRefreshTokenDto reqModel)
+    public async Task<string> GenerateAndSaveRefreshToken(GenerateRefreshTokenDto reqModel, CancellationToken cancellationToken = default)
     {
         var refreshToken = 32.GenerateRefreshToken();
         var hashedRefreshToken = refreshToken.HashToken();
@@ -762,7 +766,7 @@ public class AuthService : IAuthService
         reqModel.ExpiresAt = DateTime.UtcNow.AddDays(7);
 
         var existingRefreshToken = await _dbContext.RefreshTokens
-            .FirstOrDefaultAsync(x => x.UserId == reqModel.UserId);
+            .FirstOrDefaultAsync(x => x.UserId == reqModel.UserId, cancellationToken);
 
         if (existingRefreshToken == null)
         {
@@ -772,7 +776,7 @@ public class AuthService : IAuthService
                 TokenHash = hashedRefreshToken,
                 ExpiresAt = reqModel.ExpiresAt,
                 CreatedAt = DateTime.UtcNow
-            });
+            }, cancellationToken);
         }
         else
         {
@@ -781,7 +785,7 @@ public class AuthService : IAuthService
             existingRefreshToken.RevokedAt = null;
         }
 
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return refreshToken;
     }
@@ -790,7 +794,7 @@ public class AuthService : IAuthService
 
     #region IsValidRefreshToken
 
-    private async Task<bool> IsValidRefreshToken(int userId, string refreshToken)
+    private async Task<bool> IsValidRefreshToken(int userId, string refreshToken, CancellationToken cancellationToken)
     {
         if (!refreshToken.TryNormalizeRequiredString(out var normalizedRefreshToken))
         {
@@ -800,7 +804,7 @@ public class AuthService : IAuthService
         var hashedRefreshToken = normalizedRefreshToken.HashToken();
 
         var tokenModel = await _dbContext.RefreshTokens
-            .FirstOrDefaultAsync(x => x.UserId == userId);
+            .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
 
         if (tokenModel == null || tokenModel.TokenHash != hashedRefreshToken || tokenModel.ExpiresAt <= DateTime.UtcNow || tokenModel.RevokedAt != null)
         {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Configuration;
@@ -52,7 +53,7 @@ public class OtpService : IOtpService
     #region Request OTP
 
     /// <inheritdoc />
-    public async Task<Result<OtpResponseDto>> Request(RequestOtpDto request)
+    public async Task<Result<OtpResponseDto>> Request(RequestOtpDto request, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -69,7 +70,7 @@ public class OtpService : IOtpService
                 return Result<OtpResponseDto>.Failure("Invalid OTP request.");
             }
 
-            var modeResult = await _loginModes.GetActiveMode();
+            var modeResult = await _loginModes.GetActiveMode(cancellationToken);
             if (modeResult.IsFailure || modeResult.Data is null)
             {
                 return Result<OtpResponseDto>.Failure(modeResult.Message);
@@ -84,14 +85,14 @@ public class OtpService : IOtpService
             var now = DateTime.UtcNow;
             var recent = await _context.OtpCodes
                 .OrderByDescending(x => x.CreatedAt)
-                .FirstOrDefaultAsync(x => x.Destination == destination && x.Channel == channel && x.Purpose == purpose);
+                .FirstOrDefaultAsync(x => x.Destination == destination && x.Channel == channel && x.Purpose == purpose, cancellationToken);
 
             if (recent != null && recent.CreatedAt.AddSeconds(_options.ResendCooldownSeconds) > now)
             {
                 return Result<OtpResponseDto>.Failure("Please wait before requesting another OTP.");
             }
 
-            var user = await _context.Users.FirstOrDefaultAsync(x => x.Email == destination && x.IsDeleted == false);
+            var user = await _context.Users.FirstOrDefaultAsync(x => x.Email == destination && x.IsDeleted == false, cancellationToken);
             if (purpose == OtpPurposes.VerifyEmail)
             {
                 if (user != null && user.EmailVerifiedAt != null)
@@ -106,7 +107,7 @@ public class OtpService : IOtpService
 
             var unusedOtps = await _context.OtpCodes
                 .Where(x => x.Destination == destination && x.Channel == channel && x.Purpose == purpose && !x.IsUsed && x.RevokedAt == null)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             foreach (var oldOtp in unusedOtps)
             {
                 oldOtp.RevokedAt = now;
@@ -128,25 +129,25 @@ public class OtpService : IOtpService
             };
             otp.CodeHash = _hasher.HashPassword(otp, code);
 
-            await _context.OtpCodes.AddAsync(otp);
-            await _context.SaveChangesAsync();
+            await _context.OtpCodes.AddAsync(otp, cancellationToken);
+            await _context.SaveChangesAsync(cancellationToken);
 
             try
             {
-                await strategy.SendOtpAsync(destination, code, expires, purpose!);
+                await strategy.SendOtpAsync(destination, code, expires, purpose!, cancellationToken);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 otp.RevokedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(CancellationToken.None);
                 return Result<OtpResponseDto>.Failure("Unable to send OTP.");
             }
 
-            await _mediator.Publish(new CleanupExpiredOtpEvent());
+            await _mediator.Publish(new CleanupExpiredOtpEvent(), cancellationToken);
 
             return Result<OtpResponseDto>.Success(new OtpResponseDto(expires, _options.ResendCooldownSeconds), "OTP has been sent.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<OtpResponseDto>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -157,13 +158,13 @@ public class OtpService : IOtpService
     #region Request Change Password OTP
 
     /// <inheritdoc />
-    public async Task<Result<OtpResponseDto>> RequestChangePasswordOtp(int userId)
+    public async Task<Result<OtpResponseDto>> RequestChangePasswordOtp(int userId, CancellationToken cancellationToken = default)
     {
         try
         {
             var user = await _context.Users
                 .AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Id == userId && u.IsDeleted == false);
+                .FirstOrDefaultAsync(u => u.Id == userId && u.IsDeleted == false, cancellationToken);
 
             if (user is null || string.IsNullOrWhiteSpace(user.Email))
             {
@@ -175,9 +176,9 @@ public class OtpService : IOtpService
                 Destination = user.Email,
                 Channel = OtpChannels.Email,
                 Purpose = OtpPurposes.ChangePassword
-            });
+            }, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<OtpResponseDto>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -188,7 +189,7 @@ public class OtpService : IOtpService
     #region Verify OTP
 
     /// <inheritdoc />
-    public async Task<Result<long>> Verify(VerifyOtpDto request)
+    public async Task<Result<long>> Verify(VerifyOtpDto request, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -211,7 +212,7 @@ public class OtpService : IOtpService
             var otp = await _context.OtpCodes
                 .Include(x => x.User)
                 .OrderByDescending(x => x.CreatedAt)
-                .FirstOrDefaultAsync(x => x.Destination == destination && x.Channel == channel && x.Purpose == purpose);
+                .FirstOrDefaultAsync(x => x.Destination == destination && x.Channel == channel && x.Purpose == purpose, cancellationToken);
 
             if (otp == null || otp.IsUsed || otp.RevokedAt != null || otp.ExpiresAt <= now || otp.FailedAttemptCount >= otp.MaxAttemptCount)
             {
@@ -226,7 +227,7 @@ public class OtpService : IOtpService
                     otp.RevokedAt = now;
                 }
 
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(cancellationToken);
                 return Result<long>.Failure("Invalid or expired OTP.");
             }
 
@@ -243,12 +244,12 @@ public class OtpService : IOtpService
                 otp.User.PhoneVerifiedAt = now;
             }
 
-            await _context.SaveChangesAsync();
-            await _mediator.Publish(new CleanupExpiredOtpEvent());
+            await _context.SaveChangesAsync(cancellationToken);
+            await _mediator.Publish(new CleanupExpiredOtpEvent(), cancellationToken);
 
             return Result<long>.Success(otp.Id, "OTP verified.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<long>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
@@ -259,20 +260,20 @@ public class OtpService : IOtpService
     #region Attach User
 
     /// <inheritdoc />
-    public async Task<Result> AttachUserAsync(long otpId, int userId)
+    public async Task<Result> AttachUserAsync(long otpId, int userId, CancellationToken cancellationToken = default)
     {
         try
         {
-            var otp = await _context.OtpCodes.FirstOrDefaultAsync(x => x.Id == otpId);
+            var otp = await _context.OtpCodes.FirstOrDefaultAsync(x => x.Id == otpId, cancellationToken);
             if (otp is not null && otp.UserId is null)
             {
                 otp.UserId = userId;
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(cancellationToken);
             }
 
             return Result.Success();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }

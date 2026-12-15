@@ -19,7 +19,7 @@ namespace HsumChaint.Domain.Features.User.Services
         }
 
         #region GetUserList
-        public async Task<PagedResult<UserDto>> GetAllUsers(PaginationRequest? pagination = null)
+        public async Task<PagedResult<UserDto>> GetAllUsers(PaginationRequest? pagination = null, CancellationToken cancellationToken = default)
         {
             var pageNumber = pagination?.PageNumber ?? 1;
             var pageSize = pagination?.PageSize ?? 10;
@@ -31,15 +31,15 @@ namespace HsumChaint.Domain.Features.User.Services
             try
             {
                 var query = _context.Users.Include(u => u.Role).AsNoTracking().Where(u => u.IsDeleted == false);
-                var totalCount = await query.CountAsync();
+                var totalCount = await query.CountAsync(cancellationToken);
                 var items = await query.OrderBy(x => x.Id)
                     .Skip(offset)
                     .Take(pageSize)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
                 var data = items.Select(MapToDto).ToList();
                 return PagedResult<UserDto>.Success(data, new Pagination(pageNumber, pageSize, totalCount), "Successfully Retrieved User Lists");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return PagedResult<UserDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
@@ -47,17 +47,17 @@ namespace HsumChaint.Domain.Features.User.Services
         #endregion
 
         #region GetUserById
-        public async Task<Result<UserDto>> GetUser(int id)
+        public async Task<Result<UserDto>> GetUser(int id, CancellationToken cancellationToken = default)
         {
             try
             {
                 var user = await _context.Users.Include(u => u.Role).AsNoTracking()
-                    .FirstOrDefaultAsync(u => u.IsDeleted == false && u.Id == id);
+                    .FirstOrDefaultAsync(u => u.IsDeleted == false && u.Id == id, cancellationToken);
                 return user == null
                     ? Result<UserDto>.Failure("User not found")
                     : Result<UserDto>.Success(MapToDto(user), "Successfully Retrieved User");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result<UserDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
@@ -65,16 +65,16 @@ namespace HsumChaint.Domain.Features.User.Services
         #endregion
 
         #region UpdateUser
-        public async Task<Result> PutUser(UserDto user)
+        public async Task<Result> PutUser(UserDto user, CancellationToken cancellationToken = default)
         {
             try
             {
                 var userEntity = MapToEntity(user);
-                var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.IsDeleted == false && u.Id == user.Id);
+                var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.IsDeleted == false && u.Id == user.Id, cancellationToken);
                 if (existingUser == null) return Result.Failure("User not found");
                 if (!ValidateForUserUpdate(userEntity, out var errorMessage))
                     return Result.Failure($"User data validation failed: {errorMessage}");
-                if (!await _context.Roles.AnyAsync(r => r.Id == user.RoleId && !r.IsDeleted))
+                if (!await _context.Roles.AnyAsync(r => r.Id == user.RoleId && !r.IsDeleted, cancellationToken))
                     return Result.Failure("Role not found.");
 
                 existingUser.Name = userEntity.Name;
@@ -83,11 +83,11 @@ namespace HsumChaint.Domain.Features.User.Services
                 existingUser.Email = userEntity.Email;
                 existingUser.ContactPhoneNumber = userEntity.ContactPhoneNumber;
                 _context.Users.Update(existingUser);
-                return await _context.SaveChangesAsync() > 0
+                return await _context.SaveChangesAsync(cancellationToken) > 0
                     ? Result.Success("User updated successfully.")
                     : Result.Failure("Failed to update user data.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result.Failure($"Application Layer Exception: {ex.Message}");
             }
@@ -98,7 +98,7 @@ namespace HsumChaint.Domain.Features.User.Services
         /// <summary>
         /// Soft-deletes a user after enforcing self-deletion, last-active-admin, and active monastery ownership guards.
         /// </summary>
-        public async Task<Result> DeleteUser(int id, int? actingUserId = null)
+        public async Task<Result> DeleteUser(int id, int? actingUserId = null, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -109,7 +109,7 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 var user = await _context.Users
                     .Include(u => u.Role)
-                    .FirstOrDefaultAsync(u => u.Id == id && u.IsDeleted == false);
+                    .FirstOrDefaultAsync(u => u.Id == id && u.IsDeleted == false, cancellationToken);
                 if (user == null)
                 {
                     return Result.Failure("User not found");
@@ -117,23 +117,23 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 if (user.Role != null
                     && string.Equals(user.Role.Name, SystemRoles.Admin, StringComparison.OrdinalIgnoreCase)
-                    && await _context.Users.CountAsync(u => u.IsDeleted == false && u.Role != null && u.Role.Name == SystemRoles.Admin && !u.Role.IsDeleted) <= 1)
+                    && await _context.Users.CountAsync(u => u.IsDeleted == false && u.Role != null && u.Role.Name == SystemRoles.Admin && !u.Role.IsDeleted, cancellationToken) <= 1)
                 {
                     return Result.Failure("The last active Admin cannot be deleted.");
                 }
 
-                if (await _context.MonasteryMembers.AnyAsync(m => m.UserId == id && m.IsOwner == true && m.MonasterySpace != null && !m.MonasterySpace.IsDeleted))
+                if (await _context.MonasteryMembers.AnyAsync(m => m.UserId == id && m.IsOwner == true && m.MonasterySpace != null && !m.MonasterySpace.IsDeleted, cancellationToken))
                 {
                     return Result.Failure("A monastery owner cannot be deactivated while owning an active monastery.");
                 }
 
                 user.IsDeleted = true;
                 user.UpdatedAt = DateTime.UtcNow;
-                return await _context.SaveChangesAsync() > 0
+                return await _context.SaveChangesAsync(cancellationToken) > 0
                     ? Result.Success("User deleted successfully.")
                     : Result.Failure("Failed to delete user data.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result.Failure($"Application Layer Exception: {ex.Message}");
             }
@@ -141,7 +141,7 @@ namespace HsumChaint.Domain.Features.User.Services
         #endregion
 
         #region Invitation
-        public async Task<PagedResult<InvitationDto>> GetUserInvitationList(int id, PaginationRequest? pagination = null)
+        public async Task<PagedResult<InvitationDto>> GetUserInvitationList(int id, PaginationRequest? pagination = null, CancellationToken cancellationToken = default)
         {
             var pageNumber = pagination?.PageNumber ?? 1;
             var pageSize = pagination?.PageSize ?? 10;
@@ -159,21 +159,21 @@ namespace HsumChaint.Domain.Features.User.Services
                     .Include(i => i.InvitedUser)
                     .AsNoTracking()
                     .Where(i => i.InvitedUserId == id);
-                var totalCount = await query.CountAsync();
+                var totalCount = await query.CountAsync(cancellationToken);
                 var items = await query.OrderBy(x => x.Id)
                     .Skip(offset)
                     .Take(pageSize)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
                 var data = items.Select(MapInvitation).ToList();
                 return PagedResult<InvitationDto>.Success(data, new Pagination(pageNumber, pageSize, totalCount), "Successfully Retrieved Invitation Lists");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return PagedResult<InvitationDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
         }
 
-        public async Task<CursorPagedResult<InvitationDto>> GetUserInvitationFeed(int id, CursorPaginationRequest? pagination = null)
+        public async Task<CursorPagedResult<InvitationDto>> GetUserInvitationFeed(int id, CursorPaginationRequest? pagination = null, CancellationToken cancellationToken = default)
         {
             var pageSize = pagination?.PageSize ?? 15;
             if (!pageSize.IsPositive()) pageSize = 15;
@@ -195,7 +195,7 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 var items = await query.OrderBy(x => x.Id)
                     .Take(pageSize + 1)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
 
                 var hasNextPage = items.Count > pageSize;
                 if (hasNextPage)
@@ -209,13 +209,13 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 return CursorPagedResult<InvitationDto>.Success(data, resultPagination, "Successfully Retrieved User's Invitation Feed");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return CursorPagedResult<InvitationDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
         }
 
-        public async Task<PagedResult<InvitationDto>> GetInvitedByOtherList(int id, PaginationRequest? pagination = null)
+        public async Task<PagedResult<InvitationDto>> GetInvitedByOtherList(int id, PaginationRequest? pagination = null, CancellationToken cancellationToken = default)
         {
             var pageNumber = pagination?.PageNumber ?? 1;
             var pageSize = pagination?.PageSize ?? 10;
@@ -233,15 +233,15 @@ namespace HsumChaint.Domain.Features.User.Services
                     .Include(i => i.InvitedUser)
                     .AsNoTracking()
                     .Where(i => i.InvitedById == id);
-                var totalCount = await query.CountAsync();
+                var totalCount = await query.CountAsync(cancellationToken);
                 var items = await query.OrderBy(x => x.Id)
                     .Skip(offset)
                     .Take(pageSize)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
                 var data = items.Select(MapInvitation).ToList();
                 return PagedResult<InvitationDto>.Success(data, new Pagination(pageNumber, pageSize, totalCount), "Successfully Retrieved Invited Lists");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return PagedResult<InvitationDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
@@ -249,7 +249,7 @@ namespace HsumChaint.Domain.Features.User.Services
         #endregion
 
         #region Notification
-        public async Task<PagedResult<NotificationDto>> GetUserNotificationList(int id, PaginationRequest? pagination = null)
+        public async Task<PagedResult<NotificationDto>> GetUserNotificationList(int id, PaginationRequest? pagination = null, CancellationToken cancellationToken = default)
         {
             var pageNumber = pagination?.PageNumber ?? 1;
             var pageSize = pagination?.PageSize ?? 10;
@@ -261,21 +261,21 @@ namespace HsumChaint.Domain.Features.User.Services
             try
             {
                 var query = _context.Notifications.AsNoTracking().Where(n => n.UserId == id && n.IsDeleted == false);
-                var totalCount = await query.CountAsync();
+                var totalCount = await query.CountAsync(cancellationToken);
                 var items = await query.OrderBy(x => x.Id)
                     .Skip(offset)
                     .Take(pageSize)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
                 var data = items.Select(MapNotification).ToList();
                 return PagedResult<NotificationDto>.Success(data, new Pagination(pageNumber, pageSize, totalCount), "Successfully Retrieved User's Notification Lists");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return PagedResult<NotificationDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
         }
 
-        public async Task<CursorPagedResult<NotificationDto>> GetUserNotificationFeed(int id, CursorPaginationRequest? pagination = null)
+        public async Task<CursorPagedResult<NotificationDto>> GetUserNotificationFeed(int id, CursorPaginationRequest? pagination = null, CancellationToken cancellationToken = default)
         {
             var pageSize = pagination?.PageSize ?? 15;
             if (!pageSize.IsPositive()) pageSize = 15;
@@ -291,7 +291,7 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 var items = await query.OrderBy(x => x.Id)
                     .Take(pageSize + 1)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
 
                 var hasNextPage = items.Count > pageSize;
                 if (hasNextPage)
@@ -305,23 +305,23 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 return CursorPagedResult<NotificationDto>.Success(data, resultPagination, "Successfully Retrieved User's Notification Feed");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return CursorPagedResult<NotificationDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
         }
 
-        public async Task<Result> DeleteUserNotificationList(int id)
+        public async Task<Result> DeleteUserNotificationList(int id, CancellationToken cancellationToken = default)
         {
             try
             {
                 var notifications = await _context.Notifications
-                    .Where(n => n.UserId == id && n.IsDeleted == false).ToListAsync();
+                    .Where(n => n.UserId == id && n.IsDeleted == false).ToListAsync(cancellationToken);
                 foreach (var notification in notifications) notification.IsDeleted = true;
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(cancellationToken);
                 return Result.Success("User notifications deleted successfully.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result.Failure($"Application Layer Exception: {ex.Message}");
             }
@@ -329,12 +329,12 @@ namespace HsumChaint.Domain.Features.User.Services
         #endregion
 
         #region MonkProfile
-        public async Task<Result<MonkProfileDto>> GetMonkProfile(int currentUserId, int targetUserId)
+        public async Task<Result<MonkProfileDto>> GetMonkProfile(int currentUserId, int targetUserId, CancellationToken cancellationToken = default)
         {
             try
             {
                 var targetUser = await _context.Users.Include(u => u.Role).AsNoTracking()
-                    .FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false);
+                    .FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false, cancellationToken);
                 if (targetUser == null)
                 {
                     return Result<MonkProfileDto>.Failure("User not found.");
@@ -345,7 +345,7 @@ namespace HsumChaint.Domain.Features.User.Services
                     return Result<MonkProfileDto>.Failure("User is not a monk.");
                 }
 
-                var profile = await _context.MonkProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == targetUserId);
+                var profile = await _context.MonkProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == targetUserId, cancellationToken);
                 var dto = new MonkProfileDto
                 {
                     Id = profile?.Id ?? 0,
@@ -356,13 +356,13 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 return Result<MonkProfileDto>.Success(dto, "Monk profile retrieved successfully.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result<MonkProfileDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
         }
 
-        public async Task<Result<MonkProfileDto>> UpdateMonkProfile(int currentUserId, int targetUserId, UpdateMonkProfileRequestDto request)
+        public async Task<Result<MonkProfileDto>> UpdateMonkProfile(int currentUserId, int targetUserId, UpdateMonkProfileRequestDto request, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -372,7 +372,7 @@ namespace HsumChaint.Domain.Features.User.Services
                 }
 
                 var targetUser = await _context.Users.Include(u => u.Role)
-                    .FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false);
+                    .FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false, cancellationToken);
                 if (targetUser == null)
                 {
                     return Result<MonkProfileDto>.Failure("User not found.");
@@ -383,7 +383,7 @@ namespace HsumChaint.Domain.Features.User.Services
                     return Result<MonkProfileDto>.Failure("User is not a monk.");
                 }
 
-                var profile = await _context.MonkProfiles.FirstOrDefaultAsync(p => p.UserId == targetUserId);
+                var profile = await _context.MonkProfiles.FirstOrDefaultAsync(p => p.UserId == targetUserId, cancellationToken);
                 if (profile == null)
                 {
                     profile = new MonkProfile
@@ -392,7 +392,7 @@ namespace HsumChaint.Domain.Features.User.Services
                         MonasteryName = request.MonasteryName,
                         MonasteryAddress = request.MonasteryAddress
                     };
-                    await _context.MonkProfiles.AddAsync(profile);
+                    await _context.MonkProfiles.AddAsync(profile, cancellationToken);
                 }
                 else
                 {
@@ -407,7 +407,7 @@ namespace HsumChaint.Domain.Features.User.Services
                     _context.MonkProfiles.Update(profile);
                 }
 
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(cancellationToken);
 
                 var dto = new MonkProfileDto
                 {
@@ -419,18 +419,18 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 return Result<MonkProfileDto>.Success(dto, "Monk profile updated successfully.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result<MonkProfileDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
         }
 
-        public async Task<Result> DeleteMonkProfile(int currentUserId, int targetUserId)
+        public async Task<Result> DeleteMonkProfile(int currentUserId, int targetUserId, CancellationToken cancellationToken = default)
         {
             try
             {
                 var targetUser = await _context.Users.Include(u => u.Role)
-                    .FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false);
+                    .FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false, cancellationToken);
                 if (targetUser == null)
                 {
                     return Result.Failure("User not found.");
@@ -441,18 +441,18 @@ namespace HsumChaint.Domain.Features.User.Services
                     return Result.Failure("User is not a monk.");
                 }
 
-                var profile = await _context.MonkProfiles.FirstOrDefaultAsync(p => p.UserId == targetUserId);
+                var profile = await _context.MonkProfiles.FirstOrDefaultAsync(p => p.UserId == targetUserId, cancellationToken);
                 if (profile == null)
                 {
                     return Result.Failure("Monk profile not found.");
                 }
 
                 _context.MonkProfiles.Remove(profile);
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(cancellationToken);
 
                 return Result.Success("Monk profile deleted successfully.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result.Failure($"Application Layer Exception: {ex.Message}");
             }
@@ -461,17 +461,17 @@ namespace HsumChaint.Domain.Features.User.Services
         #endregion
 
         #region UserSettings
-        public async Task<Result<UserSettingDto>> GetUserSettings(int currentUserId, int targetUserId)
+        public async Task<Result<UserSettingDto>> GetUserSettings(int currentUserId, int targetUserId, CancellationToken cancellationToken = default)
         {
             try
             {
-                var targetUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false);
+                var targetUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false, cancellationToken);
                 if (targetUser == null)
                 {
                     return Result<UserSettingDto>.Failure("User not found.");
                 }
 
-                var setting = await _context.UserSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == targetUserId);
+                var setting = await _context.UserSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == targetUserId, cancellationToken);
 
                 var today = DateTime.UtcNow.Date;
                 var defaultPickupNoti = today.AddHours(15).AddMinutes(30);
@@ -488,23 +488,23 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 return Result<UserSettingDto>.Success(dto, "User settings retrieved successfully.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result<UserSettingDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
         }
 
-        public async Task<Result<UserSettingDto>> UpdateUserSettings(int currentUserId, int targetUserId, UpdateUserSettingRequestDto request)
+        public async Task<Result<UserSettingDto>> UpdateUserSettings(int currentUserId, int targetUserId, UpdateUserSettingRequestDto request, CancellationToken cancellationToken = default)
         {
             try
             {
-                var targetUser = await _context.Users.FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false);
+                var targetUser = await _context.Users.FirstOrDefaultAsync(u => u.Id == targetUserId && u.IsDeleted == false, cancellationToken);
                 if (targetUser == null)
                 {
                     return Result<UserSettingDto>.Failure("User not found.");
                 }
 
-                var setting = await _context.UserSettings.FirstOrDefaultAsync(s => s.UserId == targetUserId);
+                var setting = await _context.UserSettings.FirstOrDefaultAsync(s => s.UserId == targetUserId, cancellationToken);
                 if (setting == null)
                 {
                     setting = new UserSetting
@@ -515,7 +515,7 @@ namespace HsumChaint.Domain.Features.User.Services
                         PickupTime = request.PickupTime,
                         DropoffTime = request.DropoffTime
                     };
-                    await _context.UserSettings.AddAsync(setting);
+                    await _context.UserSettings.AddAsync(setting, cancellationToken);
                 }
                 else
                 {
@@ -526,7 +526,7 @@ namespace HsumChaint.Domain.Features.User.Services
                     _context.UserSettings.Update(setting);
                 }
 
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(cancellationToken);
 
                 var dto = new UserSettingDto
                 {
@@ -539,7 +539,7 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 return Result<UserSettingDto>.Success(dto, "User settings updated successfully.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Result<UserSettingDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
