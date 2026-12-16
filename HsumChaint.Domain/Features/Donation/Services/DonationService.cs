@@ -722,7 +722,23 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
             else
             {
-                if (!await IsSystemAdmin(currentUserId, cancellationToken)) donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
+                if (!await IsSystemAdmin(currentUserId, cancellationToken))
+                {
+                    if (await IsMonkUser(currentUserId, cancellationToken))
+                    {
+                        var memberSpaceIds = await _dbContext.MonasteryMembers
+                            .AsNoTracking()
+                            .Where(m => m.UserId == currentUserId && m.MonasterySpaceId.HasValue)
+                            .Select(m => m.MonasterySpaceId!.Value)
+                            .ToListAsync(cancellationToken);
+                        donationsQuery = donationsQuery.Where(x =>
+                            x.MonasterySpaceId.HasValue && memberSpaceIds.Contains(x.MonasterySpaceId.Value));
+                    }
+                    else
+                    {
+                        donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
+                    }
+                }
             }
 
             if (query.Status.HasValue)
@@ -764,6 +780,63 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
 
             return Result<MonthlyDonationSummaryDto>.Success(summary, "Monthly calendar summary retrieved successfully.");
+        }
+
+        /// <summary>Gets the nearest upcoming active donation for the current user or specified monastery space.</summary>
+        public async Task<Result<DonationDto?>> GetUpcomingDonation(int currentUserId, int? monasterySpaceId = null, CancellationToken cancellationToken = default)
+        {
+            var donationsQuery = _dbContext.DonorLists.AsNoTracking();
+
+            if (monasterySpaceId.HasValue)
+            {
+                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == monasterySpaceId.Value && !m.IsDeleted, cancellationToken))
+                {
+                    return Result<DonationDto?>.Failure("Monastery not found.");
+                }
+                var member = await GetMember(currentUserId, monasterySpaceId.Value, cancellationToken);
+                if (member == null && !await IsSystemAdmin(currentUserId, cancellationToken))
+                {
+                    return Result<DonationDto?>.Failure("User is not a member of this monastery.");
+                }
+                donationsQuery = donationsQuery.Where(x => x.MonasterySpaceId == monasterySpaceId.Value);
+            }
+            else if (!await IsSystemAdmin(currentUserId, cancellationToken))
+            {
+                if (await IsMonkUser(currentUserId, cancellationToken))
+                {
+                    var memberSpaceIds = await _dbContext.MonasteryMembers
+                        .AsNoTracking()
+                        .Where(m => m.UserId == currentUserId && m.MonasterySpaceId.HasValue)
+                        .Select(m => m.MonasterySpaceId!.Value)
+                        .ToListAsync(cancellationToken);
+                    donationsQuery = donationsQuery.Where(x =>
+                        x.MonasterySpaceId.HasValue && memberSpaceIds.Contains(x.MonasterySpaceId.Value));
+                }
+                else
+                {
+                    donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
+                }
+            }
+
+            var now = DateTime.UtcNow;
+            var activeStatuses = new[]
+            {
+                DonationStatus.PendingReview,
+                DonationStatus.Accepted,
+                DonationStatus.Scheduled
+            };
+
+            var upcoming = await donationsQuery
+                .Where(x => activeStatuses.Contains(x.StatusValue))
+                .Where(x =>
+                    (x.PickupTime != null && x.PickupTime >= now) ||
+                    (x.PickupTime == null && x.DropoffTime != null && x.DropoffTime >= now))
+                .OrderBy(x => x.PickupTime ?? x.DropoffTime)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            return Result<DonationDto?>.Success(
+                upcoming is null ? null : MapDonation(upcoming),
+                upcoming is null ? "No upcoming donation found." : "Upcoming donation retrieved successfully.");
         }
 
         public Task<Result<List<DonationStatusDto>>> GetDonationStatuses(CancellationToken cancellationToken = default)
@@ -921,6 +994,8 @@ namespace HsumChaint.Domain.Features.Donation.Services
         }
 
         private Task<bool> IsSystemAdmin(int userId, CancellationToken cancellationToken) => _dbContext.Users.AnyAsync(u => u.Id == userId && u.IsDeleted == false && u.Role != null && !u.Role.IsDeleted && u.Role.Name == SystemRoles.Admin, cancellationToken);
+
+        private Task<bool> IsMonkUser(int userId, CancellationToken cancellationToken) => _dbContext.Users.AnyAsync(u => u.Id == userId && u.IsDeleted == false && u.Role != null && !u.Role.IsDeleted && u.Role.Name == SystemRoles.Monk, cancellationToken);
 
         private async Task<bool> CanViewDonation(int currentUserId, DonationEntity donation, CancellationToken cancellationToken)
         {

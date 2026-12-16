@@ -216,6 +216,21 @@ namespace HsumChaint.API.Features.Donation.Controllers
             return response.ToActionResult();
         }
 
+        /// <summary>Gets the nearest upcoming active donation for the authenticated user or specified monastery space.</summary>
+        [HttpGet("upcoming")]
+        [HasPermission(Permissions.Donation.View)]
+        public async Task<IActionResult> GetUpcomingDonation([FromQuery] int? monasterySpaceId, CancellationToken cancellationToken)
+        {
+            var currentUserId = User.GetCurrentUserId();
+            if (!currentUserId.HasValue)
+            {
+                return Unauthorized();
+            }
+
+            var response = await _donationService.GetUpcomingDonation(currentUserId.Value, monasterySpaceId, cancellationToken);
+            return response.ToActionResult();
+        }
+
         [HttpGet("statuses")]
         [AllowAnonymous]
         public async Task<IActionResult> GetStatuses(CancellationToken cancellationToken)

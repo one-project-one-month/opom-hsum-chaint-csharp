@@ -19,6 +19,8 @@ namespace HsumChaint.Domain.Features.Donation.ServiceInterfaces
         Task<Result<List<DonationDto>>> CreateManualRecurringDonation(int currentUserId, CreateManualRecurringDonationRequestDto request, CancellationToken cancellationToken = default);
         Task<Result<bool>> DeleteDonation(int currentUserId, int donationId, CancellationToken cancellationToken = default);
         Task<Result<MonthlyDonationSummaryDto>> GetMonthlyCalendar(int currentUserId, MonthlyCalendarQueryDto query, CancellationToken cancellationToken = default);
+        /// <summary>Gets the nearest upcoming active donation for the current user or specified monastery space.</summary>
+        Task<Result<DonationDto?>> GetUpcomingDonation(int currentUserId, int? monasterySpaceId = null, CancellationToken cancellationToken = default);
         Task<Result<List<DonationStatusDto>>> GetDonationStatuses(CancellationToken cancellationToken = default);
         Task<Result<DonationDto>> UpdateDonationStatus(int currentUserId, int donationId, UpdateDonationStatusRequestDto request, CancellationToken cancellationToken = default);
     }
