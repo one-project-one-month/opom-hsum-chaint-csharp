@@ -121,13 +121,36 @@ namespace HsumChaint.Domain.Features.Donation.DTOs
         public DonationStatus? Status { get; set; }
     }
 
+    /// <summary>Monthly donation calendar summary including completed totals and per-monastery breakdown.</summary>
     public class MonthlyDonationSummaryDto
     {
+        /// <summary>Calendar year.</summary>
         public int Year { get; set; }
+        /// <summary>Calendar month (1-12).</summary>
         public int Month { get; set; }
+        /// <summary>Total number of donations in the month across all included statuses.</summary>
         public int TotalDonationsCount { get; set; }
+        /// <summary>Total number of completed donations in the month.</summary>
+        public int CompletedDonationsCount { get; set; }
+        /// <summary>Total monetary amount summed from completed donations only.</summary>
         public decimal TotalAmount { get; set; }
+        /// <summary>Completed donation totals grouped by monastery space.</summary>
+        public List<MonasteryDonationBreakdownDto> MonasteryBreakdown { get; set; } = new();
+        /// <summary>Daily grouped donations for the month.</summary>
         public List<DailyDonationSummaryDto> Days { get; set; } = new();
+    }
+
+    /// <summary>Completed donation summary for a single monastery space within a month.</summary>
+    public class MonasteryDonationBreakdownDto
+    {
+        /// <summary>Monastery space identifier.</summary>
+        public int MonasterySpaceId { get; set; }
+        /// <summary>Display name of the monastery space.</summary>
+        public string MonasteryName { get; set; } = string.Empty;
+        /// <summary>Number of completed donations for this monastery space.</summary>
+        public int CompletedDonationsCount { get; set; }
+        /// <summary>Total completed donation amount for this monastery space.</summary>
+        public decimal CompletedAmount { get; set; }
     }
 
     public class DailyDonationSummaryDto

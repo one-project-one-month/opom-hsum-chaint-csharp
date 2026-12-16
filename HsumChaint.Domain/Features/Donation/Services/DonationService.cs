@@ -755,12 +755,48 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 .OrderBy(x => x.PickupTime ?? x.CreatedAt)
                 .ToListAsync(cancellationToken);
 
+            var completedDonations = donations
+                .Where(x => x.StatusValue == DonationStatus.Completed)
+                .ToList();
+
+            var completedSpaceIds = completedDonations
+                .Where(x => x.MonasterySpaceId.HasValue)
+                .Select(x => x.MonasterySpaceId!.Value)
+                .Distinct()
+                .ToList();
+
+            var monasteryNames = completedSpaceIds.Count == 0
+                ? new Dictionary<int, string>()
+                : await _dbContext.MonasterySpaces
+                    .AsNoTracking()
+                    .Where(m => completedSpaceIds.Contains(m.Id))
+                    .ToDictionaryAsync(m => m.Id, m => m.MonasteryName ?? string.Empty, cancellationToken);
+
+            var monasteryBreakdown = completedDonations
+                .Where(x => x.MonasterySpaceId.HasValue)
+                .GroupBy(x => x.MonasterySpaceId!.Value)
+                .Select(g => new MonasteryDonationBreakdownDto
+                {
+                    MonasterySpaceId = g.Key,
+                    MonasteryName = monasteryNames.TryGetValue(g.Key, out var name) && !string.IsNullOrWhiteSpace(name)
+                        ? name
+                        : $"Monastery {g.Key}",
+                    CompletedDonationsCount = g.Count(),
+                    CompletedAmount = g.Sum(x => x.Amount ?? 0)
+                })
+                .OrderByDescending(x => x.CompletedAmount)
+                .ThenByDescending(x => x.CompletedDonationsCount)
+                .ThenBy(x => x.MonasteryName, StringComparer.Ordinal)
+                .ToList();
+
             var summary = new MonthlyDonationSummaryDto
             {
                 Year = query.Year,
                 Month = query.Month,
                 TotalDonationsCount = donations.Count,
-                TotalAmount = donations.Sum(x => x.Amount ?? 0)
+                CompletedDonationsCount = completedDonations.Count,
+                TotalAmount = completedDonations.Sum(x => x.Amount ?? 0),
+                MonasteryBreakdown = monasteryBreakdown
             };
 
             var groupedByDay = donations

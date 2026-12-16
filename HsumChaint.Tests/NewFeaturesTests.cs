@@ -469,6 +469,7 @@ public class NewFeaturesTests
         );
         await db.SaveChangesAsync();
 
+        // Arrange
         var donationService = new DonationService(db, mockNotification.Object);
 
         var query = new MonthlyCalendarQueryDto
@@ -478,12 +479,21 @@ public class NewFeaturesTests
             Month = 11
         };
 
+        // Act
         var result = await donationService.GetMonthlyCalendar(1, query);
+
+        // Assert
         Assert.True(result.IsSuccess);
         Assert.Equal(2026, result.Data!.Year);
         Assert.Equal(11, result.Data.Month);
         Assert.Equal(3, result.Data.TotalDonationsCount); // Dec item excluded!
-        Assert.Equal(50000, result.Data.TotalAmount); // 10k + 25k + 15k
+        Assert.Equal(1, result.Data.CompletedDonationsCount); // Only Completed donation counted
+        Assert.Equal(15000, result.Data.TotalAmount); // Only Completed amount (15k), excluding Scheduled (10k) & Accepted (25k)
+        Assert.Single(result.Data.MonasteryBreakdown);
+        Assert.Equal(500, result.Data.MonasteryBreakdown[0].MonasterySpaceId);
+        Assert.Equal("Space 500", result.Data.MonasteryBreakdown[0].MonasteryName);
+        Assert.Equal(1, result.Data.MonasteryBreakdown[0].CompletedDonationsCount);
+        Assert.Equal(15000, result.Data.MonasteryBreakdown[0].CompletedAmount);
         Assert.Equal(2, result.Data.Days.Count); // Day 5 and Day 10
 
         var day5 = result.Data.Days.First(d => d.Day == 5);
