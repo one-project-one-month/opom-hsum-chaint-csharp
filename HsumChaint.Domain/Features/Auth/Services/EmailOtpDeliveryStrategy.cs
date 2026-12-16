@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using HsumChaint.Domain.Features.Auth.ServiceInterfaces;
 
@@ -30,8 +31,8 @@ public sealed class EmailOtpDeliveryStrategy : IOtpDeliveryStrategy
     }
 
     /// <inheritdoc />
-    public Task SendOtpAsync(string destination, string otp, DateTime expiresAt, string purpose)
+    public Task SendOtpAsync(string destination, string otp, DateTime expiresAt, string purpose, CancellationToken cancellationToken = default)
     {
-        return _emailSender.SendOtpAsync(destination, otp, expiresAt, purpose);
+        return _emailSender.SendOtpAsync(destination, otp, expiresAt, purpose, cancellationToken);
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using HsumChaint.API.Extensions;
 using HsumChaint.Database.Models;
@@ -23,6 +24,7 @@ public sealed class PermissionAuthorizationHandler(IHttpContextAccessor? httpCon
         }
 
         var httpContext = httpContextAccessor?.HttpContext;
+        var cancellationToken = httpContext?.RequestAborted ?? CancellationToken.None;
         var routeValues = httpContext?.GetRouteData().Values;
 
         int? monasterySpaceId = null;
@@ -55,7 +57,7 @@ public sealed class PermissionAuthorizationHandler(IHttpContextAccessor? httpCon
             var member = await dbContext.MonasteryMembers
                 .Include(m => m.SpaceRole)
                 .AsNoTracking()
-                .FirstOrDefaultAsync(m => m.UserId == currentUserId.Value && m.MonasterySpaceId == monasterySpaceId.Value);
+                .FirstOrDefaultAsync(m => m.UserId == currentUserId.Value && m.MonasterySpaceId == monasterySpaceId.Value, cancellationToken);
 
             if (member != null)
             {
@@ -71,7 +73,7 @@ public sealed class PermissionAuthorizationHandler(IHttpContextAccessor? httpCon
                                   && !srp.IsDeleted
                                   && !srp.SpaceRole.IsDeleted
                                   && !srp.SpacePermission.IsDeleted
-                                  && srp.SpacePermission.Name == requirement.Permission);
+                                  && srp.SpacePermission.Name == requirement.Permission, cancellationToken);
 
                 if (hasSpacePerm)
                 {

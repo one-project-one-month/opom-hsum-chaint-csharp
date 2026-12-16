@@ -24,15 +24,15 @@ namespace HsumChaint.Domain.Features.Donation.Services
             _publisher = publisher;
         }
 
-        public async Task<Result<DonationDto>> RequestDonation(int currentUserId, CreateDonationRequestDto request)
+        public async Task<Result<DonationDto>> RequestDonation(int currentUserId, CreateDonationRequestDto request, CancellationToken cancellationToken = default)
         {
-            var response = await ValidateDonationRequest(request);
+            var response = await ValidateDonationRequest(request, cancellationToken);
             if (response != null)
             {
                 return response;
             }
 
-            var donor = await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == currentUserId && x.IsDeleted == false);
+            var donor = await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == currentUserId && x.IsDeleted == false, cancellationToken);
             if (donor == null)
             {
                 return Result<DonationDto>.Failure("Donor user not found.");
@@ -56,29 +56,29 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 DropoffTime = request.DropoffTime
             };
 
-            await _dbContext.DonorLists.AddAsync(donation);
-            await _dbContext.SaveChangesAsync();
-            await _publisher.Publish(new DonationRequestedEvent(donation.Id, request.MonasterySpaceId, currentUserId, 1));
+            await _dbContext.DonorLists.AddAsync(donation, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _publisher.Publish(new DonationRequestedEvent(donation.Id, request.MonasterySpaceId, currentUserId, 1), cancellationToken);
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation request submitted successfully.");
         }
 
-        public async Task<Result<DonationDto>> CreateManualDonation(int currentUserId, CreateManualDonationRequestDto request)
+        public async Task<Result<DonationDto>> CreateManualDonation(int currentUserId, CreateManualDonationRequestDto request, CancellationToken cancellationToken = default)
         {
-            var validation = await ValidateDonationRequest(request);
+            var validation = await ValidateDonationRequest(request, cancellationToken);
             if (validation != null)
             {
                 return validation;
             }
 
-            var member = await GetMember(currentUserId, request.MonasterySpaceId);
-            if (!await IsSystemAdmin(currentUserId) && !await CanManageDonations(member))
+            var member = await GetMember(currentUserId, request.MonasterySpaceId, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanManageDonations(member, cancellationToken))
             {
                 return Result<DonationDto>.Failure("User is not authorized to create manual donations for this monastery.");
             }
 
             var donor = request.DonorId.HasValue
-                ? await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == request.DonorId.Value && x.IsDeleted == false)
+                ? await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == request.DonorId.Value && x.IsDeleted == false, cancellationToken)
                 : null;
 
             if (request.DonorId.HasValue && donor == null)
@@ -116,18 +116,18 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 DropoffTime = request.DropoffTime
             };
 
-            await _dbContext.DonorLists.AddAsync(donation);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.DonorLists.AddAsync(donation, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             if (donation.DonorId.HasValue)
             {
-                await _publisher.Publish(new DonationRecordedEvent(donation.Id, request.MonasterySpaceId, donation.DonorId.Value, 1, currentUserId));
+                await _publisher.Publish(new DonationRecordedEvent(donation.Id, request.MonasterySpaceId, donation.DonorId.Value, 1, currentUserId), cancellationToken);
             }
 
             return Result<DonationDto>.Success(MapDonation(donation), "Manual donation created successfully.");
         }
 
-        public async Task<PagedResult<DonationDto>> GetDonations(int currentUserId, DonationQueryDto query)
+        public async Task<PagedResult<DonationDto>> GetDonations(int currentUserId, DonationQueryDto query, CancellationToken cancellationToken = default)
         {
             var pageNumber = query.PageNumber;
             var pageSize = query.PageSize;
@@ -143,10 +143,10 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             if (query.MonasterySpaceId.HasValue)
             {
-                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == query.MonasterySpaceId.Value && !m.IsDeleted))
+                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == query.MonasterySpaceId.Value && !m.IsDeleted, cancellationToken))
                     return PagedResult<DonationDto>.Failure("Monastery not found.");
-                var member = await GetMember(currentUserId, query.MonasterySpaceId.Value);
-                if (member == null && !await IsSystemAdmin(currentUserId))
+                var member = await GetMember(currentUserId, query.MonasterySpaceId.Value, cancellationToken);
+                if (member == null && !await IsSystemAdmin(currentUserId, cancellationToken))
                 {
                     return PagedResult<DonationDto>.Failure("User is not a member of this monastery.");
                 }
@@ -155,12 +155,12 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
             else
             {
-                if (!await IsSystemAdmin(currentUserId)) donations = donations.Where(x => x.DonorId == currentUserId);
+                if (!await IsSystemAdmin(currentUserId, cancellationToken)) donations = donations.Where(x => x.DonorId == currentUserId);
             }
 
             if (query.DonorId.HasValue)
             {
-                if (!query.MonasterySpaceId.HasValue && query.DonorId.Value != currentUserId && !await IsSystemAdmin(currentUserId))
+                if (!query.MonasterySpaceId.HasValue && query.DonorId.Value != currentUserId && !await IsSystemAdmin(currentUserId, cancellationToken))
                 {
                     return PagedResult<DonationDto>.Failure("User is not authorized to view this donor history.");
                 }
@@ -183,19 +183,19 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 donations = donations.Where(x => x.CreatedAt <= query.ToDate.Value);
             }
 
-            var totalCount = await donations.CountAsync();
+            var totalCount = await donations.CountAsync(cancellationToken);
             var donationEntities = await donations
                 .OrderBy(x => x.CreatedAt)
                 .ThenBy(x => x.Id)
                 .Skip(offset)
                 .Take(pageSize)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             var list = donationEntities.Select(MapDonation).ToList();
 
             return PagedResult<DonationDto>.Success(list, new Pagination(pageNumber, pageSize, totalCount), "Donations retrieved successfully.");
         }
 
-        public async Task<CursorPagedResult<DonationDto>> GetDonationsFeed(int currentUserId, DonationFeedQueryDto query)
+        public async Task<CursorPagedResult<DonationDto>> GetDonationsFeed(int currentUserId, DonationFeedQueryDto query, CancellationToken cancellationToken = default)
         {
             var pageSize = query.PageSize.IsPositive() ? query.PageSize : 15;
             if (!query.FromDate.IsValidDateRange(query.ToDate))
@@ -206,11 +206,11 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             if (query.MonasterySpaceId.HasValue)
             {
-                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == query.MonasterySpaceId.Value && !m.IsDeleted))
+                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == query.MonasterySpaceId.Value && !m.IsDeleted, cancellationToken))
                     return CursorPagedResult<DonationDto>.Failure("Monastery not found.");
 
-                var member = await GetMember(currentUserId, query.MonasterySpaceId.Value);
-                if (member == null && !await IsSystemAdmin(currentUserId))
+                var member = await GetMember(currentUserId, query.MonasterySpaceId.Value, cancellationToken);
+                if (member == null && !await IsSystemAdmin(currentUserId, cancellationToken))
                 {
                     return CursorPagedResult<DonationDto>.Failure("User is not a member of this monastery.");
                 }
@@ -219,12 +219,12 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
             else
             {
-                if (!await IsSystemAdmin(currentUserId)) donations = donations.Where(x => x.DonorId == currentUserId);
+                if (!await IsSystemAdmin(currentUserId, cancellationToken)) donations = donations.Where(x => x.DonorId == currentUserId);
             }
 
             if (query.DonorId.HasValue)
             {
-                if (!query.MonasterySpaceId.HasValue && query.DonorId.Value != currentUserId && !await IsSystemAdmin(currentUserId))
+                if (!query.MonasterySpaceId.HasValue && query.DonorId.Value != currentUserId && !await IsSystemAdmin(currentUserId, cancellationToken))
                 {
                     return CursorPagedResult<DonationDto>.Failure("User is not authorized to view this donor history.");
                 }
@@ -255,7 +255,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             var donationEntities = await donations
                 .OrderBy(x => x.Id)
                 .Take(pageSize + 1)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             var hasNextPage = donationEntities.Count > pageSize;
             if (hasNextPage)
@@ -270,15 +270,15 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return CursorPagedResult<DonationDto>.Success(list, pagination, "Donations feed retrieved successfully.");
         }
 
-        public async Task<Result<DonationDto>> GetDonation(int currentUserId, int donationId)
+        public async Task<Result<DonationDto>> GetDonation(int currentUserId, int donationId, CancellationToken cancellationToken = default)
         {
-            var donation = await _dbContext.DonorLists.AsNoTracking().FirstOrDefaultAsync(x => x.Id == donationId);
+            var donation = await _dbContext.DonorLists.AsNoTracking().FirstOrDefaultAsync(x => x.Id == donationId, cancellationToken);
             if (donation == null)
             {
                 return Result<DonationDto>.Failure("Donation not found.");
             }
 
-            if (!await CanViewDonation(currentUserId, donation))
+            if (!await CanViewDonation(currentUserId, donation, cancellationToken))
             {
                 return Result<DonationDto>.Failure("User is not authorized to view this donation.");
             }
@@ -286,21 +286,21 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return Result<DonationDto>.Success(MapDonation(donation), "Donation retrieved successfully.");
         }
 
-        public async Task<Result<DonationDto>> ReviewDonation(int currentUserId, int donationId, ReviewDonationRequestDto request)
+        public async Task<Result<DonationDto>> ReviewDonation(int currentUserId, int donationId, ReviewDonationRequestDto request, CancellationToken cancellationToken = default)
         {
             if (request.Status is not (DonationStatus.Accepted or DonationStatus.Rejected))
             {
                 return Result<DonationDto>.Failure("Review status must be Accepted or Rejected.");
             }
 
-            var donation = await _dbContext.DonorLists.FindAsync(donationId);
+            var donation = await _dbContext.DonorLists.FindAsync([donationId], cancellationToken);
             if (donation == null)
             {
                 return Result<DonationDto>.Failure("Donation not found.");
             }
 
-            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0);
-            if (!await IsSystemAdmin(currentUserId) && !await CanManageDonations(member))
+            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanManageDonations(member, cancellationToken))
             {
                 return Result<DonationDto>.Failure("User is not authorized to review this donation.");
             }
@@ -315,28 +315,28 @@ namespace HsumChaint.Domain.Features.Donation.Services
             donation.ReviewerId = currentUserId;
             donation.ReviewedAt = DateTime.UtcNow;
             donation.Note = request.Note.NormalizeOptionalString() ?? donation.Note;
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
-            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, request.Status, currentUserId));
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, request.Status, currentUserId), cancellationToken);
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation reviewed successfully.");
         }
 
-        public async Task<Result<DonationDto>> ScheduleDonation(int currentUserId, int donationId, ScheduleDonationRequestDto request)
+        public async Task<Result<DonationDto>> ScheduleDonation(int currentUserId, int donationId, ScheduleDonationRequestDto request, CancellationToken cancellationToken = default)
         {
             if (!request.PickupTime.HasValue && !request.DropoffTime.HasValue)
             {
                 return Result<DonationDto>.Failure("Pickup time or dropoff time is required.");
             }
 
-            var donation = await _dbContext.DonorLists.FindAsync(donationId);
+            var donation = await _dbContext.DonorLists.FindAsync([donationId], cancellationToken);
             if (donation == null)
             {
                 return Result<DonationDto>.Failure("Donation not found.");
             }
 
-            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0);
-            if (!await IsSystemAdmin(currentUserId) && !await CanScheduleDonations(member))
+            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanScheduleDonations(member, cancellationToken))
             {
                 return Result<DonationDto>.Failure("User is not authorized to schedule this donation.");
             }
@@ -350,23 +350,23 @@ namespace HsumChaint.Domain.Features.Donation.Services
             donation.DropoffTime = request.DropoffTime;
             donation.StatusValue = DonationStatus.Scheduled;
             donation.Status = DonationStatus.Scheduled.ToString();
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
-            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Scheduled, currentUserId));
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Scheduled, currentUserId), cancellationToken);
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation scheduled successfully.");
         }
 
-        public async Task<Result<DonationDto>> CompleteDonation(int currentUserId, int donationId)
+        public async Task<Result<DonationDto>> CompleteDonation(int currentUserId, int donationId, CancellationToken cancellationToken = default)
         {
-            var donation = await _dbContext.DonorLists.FindAsync(donationId);
+            var donation = await _dbContext.DonorLists.FindAsync([donationId], cancellationToken);
             if (donation == null)
             {
                 return Result<DonationDto>.Failure("Donation not found.");
             }
 
-            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0);
-            if (!await IsSystemAdmin(currentUserId) && !await CanScheduleDonations(member))
+            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanScheduleDonations(member, cancellationToken))
             {
                 return Result<DonationDto>.Failure("User is not authorized to complete this donation.");
             }
@@ -379,23 +379,23 @@ namespace HsumChaint.Domain.Features.Donation.Services
             donation.StatusValue = DonationStatus.Completed;
             donation.Status = DonationStatus.Completed.ToString();
             donation.CompletedAt = DateTime.UtcNow;
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
-            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Completed, currentUserId));
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Completed, currentUserId), cancellationToken);
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation completed successfully.");
         }
 
-        public async Task<Result<DonationDto>> CancelDonation(int currentUserId, int donationId)
+        public async Task<Result<DonationDto>> CancelDonation(int currentUserId, int donationId, CancellationToken cancellationToken = default)
         {
-            var donation = await _dbContext.DonorLists.FindAsync(donationId);
+            var donation = await _dbContext.DonorLists.FindAsync([donationId], cancellationToken);
             if (donation == null)
             {
                 return Result<DonationDto>.Failure("Donation not found.");
             }
 
-            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0);
-            if (donation.DonorId != currentUserId && !await IsSystemAdmin(currentUserId) && !await CanManageDonations(member))
+            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken);
+            if (donation.DonorId != currentUserId && !await IsSystemAdmin(currentUserId, cancellationToken) && !await CanManageDonations(member, cancellationToken))
             {
                 return Result<DonationDto>.Failure("User is not authorized to cancel this donation.");
             }
@@ -407,14 +407,14 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             donation.StatusValue = DonationStatus.Cancelled;
             donation.Status = DonationStatus.Cancelled.ToString();
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
-            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Cancelled, currentUserId));
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, DonationStatus.Cancelled, currentUserId), cancellationToken);
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation cancelled successfully.");
         }
 
-        public async Task<Result<List<DonationDto>>> CreateBatchManualDonations(int currentUserId, CreateBatchDonationRequestDto request)
+        public async Task<Result<List<DonationDto>>> CreateBatchManualDonations(int currentUserId, CreateBatchDonationRequestDto request, CancellationToken cancellationToken = default)
         {
             if (!request.MonasterySpaceId.IsPositive())
             {
@@ -431,14 +431,14 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 return Result<List<DonationDto>>.Failure("Batch size cannot exceed 50 donations.");
             }
 
-            var monasteryExists = await _dbContext.MonasterySpaces.AnyAsync(x => x.Id == request.MonasterySpaceId && !x.IsDeleted);
+            var monasteryExists = await _dbContext.MonasterySpaces.AnyAsync(x => x.Id == request.MonasterySpaceId && !x.IsDeleted, cancellationToken);
             if (!monasteryExists)
             {
                 return Result<List<DonationDto>>.Failure("Monastery not found.");
             }
 
-            var member = await GetMember(currentUserId, request.MonasterySpaceId);
-            if (!await IsSystemAdmin(currentUserId) && !await CanManageDonations(member))
+            var member = await GetMember(currentUserId, request.MonasterySpaceId, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanManageDonations(member, cancellationToken))
             {
                 return Result<List<DonationDto>>.Failure("User is not authorized to create donations for this monastery.");
             }
@@ -452,7 +452,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             var donorsById = await _dbContext.Users
                 .Where(x => donorIds.Contains(x.Id) && x.IsDeleted == false)
-                .ToDictionaryAsync(x => x.Id);
+                .ToDictionaryAsync(x => x.Id, cancellationToken);
 
             var entities = new List<DonationEntity>();
             var now = DateTime.UtcNow;
@@ -508,14 +508,14 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 entities.Add(donation);
             }
 
-            await _dbContext.DonorLists.AddRangeAsync(entities);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.DonorLists.AddRangeAsync(entities, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             foreach (var donation in entities)
             {
                 if (donation.DonorId.HasValue)
                 {
-                    await _publisher.Publish(new DonationRecordedEvent(donation.Id, request.MonasterySpaceId, donation.DonorId.Value, 1, currentUserId));
+                    await _publisher.Publish(new DonationRecordedEvent(donation.Id, request.MonasterySpaceId, donation.DonorId.Value, 1, currentUserId), cancellationToken);
                 }
             }
 
@@ -523,15 +523,15 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return Result<List<DonationDto>>.Success(resultList, $"{resultList.Count} donations created successfully in batch.");
         }
 
-        public async Task<Result<List<DonationDto>>> RequestRecurringDonation(int currentUserId, CreateRecurringDonationRequestDto request)
+        public async Task<Result<List<DonationDto>>> RequestRecurringDonation(int currentUserId, CreateRecurringDonationRequestDto request, CancellationToken cancellationToken = default)
         {
-            var validation = await ValidateRecurringRequest(request);
+            var validation = await ValidateRecurringRequest(request, cancellationToken);
             if (validation != null)
             {
                 return Result<List<DonationDto>>.Failure(validation);
             }
 
-            var donor = await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == currentUserId && x.IsDeleted == false);
+            var donor = await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == currentUserId && x.IsDeleted == false, cancellationToken);
             if (donor == null)
             {
                 return Result<List<DonationDto>>.Failure("Donor user not found.");
@@ -575,31 +575,31 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 entities.Add(donation);
             }
 
-            await _dbContext.DonorLists.AddRangeAsync(entities);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.DonorLists.AddRangeAsync(entities, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
-            await _publisher.Publish(new DonationRequestedEvent(entities[0].Id, request.MonasterySpaceId, currentUserId, request.MonthsCount));
+            await _publisher.Publish(new DonationRequestedEvent(entities[0].Id, request.MonasterySpaceId, currentUserId, request.MonthsCount), cancellationToken);
 
             var resultList = entities.Select(MapDonation).ToList();
             return Result<List<DonationDto>>.Success(resultList, $"Recurring donation series of {resultList.Count} donations requested successfully.");
         }
 
-        public async Task<Result<List<DonationDto>>> CreateManualRecurringDonation(int currentUserId, CreateManualRecurringDonationRequestDto request)
+        public async Task<Result<List<DonationDto>>> CreateManualRecurringDonation(int currentUserId, CreateManualRecurringDonationRequestDto request, CancellationToken cancellationToken = default)
         {
-            var validation = await ValidateRecurringRequest(request);
+            var validation = await ValidateRecurringRequest(request, cancellationToken);
             if (validation != null)
             {
                 return Result<List<DonationDto>>.Failure(validation);
             }
 
-            var member = await GetMember(currentUserId, request.MonasterySpaceId);
-            if (!await IsSystemAdmin(currentUserId) && !await CanManageDonations(member))
+            var member = await GetMember(currentUserId, request.MonasterySpaceId, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanManageDonations(member, cancellationToken))
             {
                 return Result<List<DonationDto>>.Failure("User is not authorized to create manual donations for this monastery.");
             }
 
             var donor = request.DonorId.HasValue
-                ? await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == request.DonorId.Value && x.IsDeleted == false)
+                ? await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == request.DonorId.Value && x.IsDeleted == false, cancellationToken)
                 : null;
 
             if (request.DonorId.HasValue && donor == null)
@@ -655,28 +655,28 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 entities.Add(donation);
             }
 
-            await _dbContext.DonorLists.AddRangeAsync(entities);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.DonorLists.AddRangeAsync(entities, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             if (donor is not null)
             {
-                await _publisher.Publish(new DonationRecordedEvent(entities[0].Id, request.MonasterySpaceId, donor.Id, request.MonthsCount, currentUserId));
+                await _publisher.Publish(new DonationRecordedEvent(entities[0].Id, request.MonasterySpaceId, donor.Id, request.MonthsCount, currentUserId), cancellationToken);
             }
 
             var resultList = entities.Select(MapDonation).ToList();
             return Result<List<DonationDto>>.Success(resultList, $"Recurring donation series of {resultList.Count} donations created successfully.");
         }
 
-        public async Task<Result<bool>> DeleteDonation(int currentUserId, int donationId)
+        public async Task<Result<bool>> DeleteDonation(int currentUserId, int donationId, CancellationToken cancellationToken = default)
         {
-            var donation = await _dbContext.DonorLists.FindAsync(donationId);
+            var donation = await _dbContext.DonorLists.FindAsync([donationId], cancellationToken);
             if (donation == null)
             {
                 return Result<bool>.Failure("Donation not found.");
             }
 
-            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0);
-            if (!await IsSystemAdmin(currentUserId) && !await CanManageDonations(member))
+            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanManageDonations(member, cancellationToken))
             {
                 return Result<bool>.Failure("User is not authorized to delete donations in this monastery.");
             }
@@ -687,12 +687,12 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
 
             _dbContext.DonorLists.Remove(donation);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             return Result<bool>.Success(true, "Donation deleted successfully.");
         }
 
-        public async Task<Result<MonthlyDonationSummaryDto>> GetMonthlyCalendar(int currentUserId, MonthlyCalendarQueryDto query)
+        public async Task<Result<MonthlyDonationSummaryDto>> GetMonthlyCalendar(int currentUserId, MonthlyCalendarQueryDto query, CancellationToken cancellationToken = default)
         {
             if (!query.Year.IsInInclusiveRange(2000, 2100))
             {
@@ -711,10 +711,10 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             if (query.MonasterySpaceId.HasValue)
             {
-                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == query.MonasterySpaceId.Value && !m.IsDeleted))
+                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == query.MonasterySpaceId.Value && !m.IsDeleted, cancellationToken))
                     return Result<MonthlyDonationSummaryDto>.Failure("Monastery not found.");
-                var member = await GetMember(currentUserId, query.MonasterySpaceId.Value);
-                if (member == null && !await IsSystemAdmin(currentUserId))
+                var member = await GetMember(currentUserId, query.MonasterySpaceId.Value, cancellationToken);
+                if (member == null && !await IsSystemAdmin(currentUserId, cancellationToken))
                 {
                     return Result<MonthlyDonationSummaryDto>.Failure("User is not a member of this monastery.");
                 }
@@ -722,7 +722,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
             else
             {
-                if (!await IsSystemAdmin(currentUserId)) donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
+                if (!await IsSystemAdmin(currentUserId, cancellationToken)) donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
             }
 
             if (query.Status.HasValue)
@@ -737,7 +737,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             var donations = await donationsQuery
                 .OrderBy(x => x.PickupTime ?? x.CreatedAt)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             var summary = new MonthlyDonationSummaryDto
             {
@@ -766,7 +766,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return Result<MonthlyDonationSummaryDto>.Success(summary, "Monthly calendar summary retrieved successfully.");
         }
 
-        public Task<Result<List<DonationStatusDto>>> GetDonationStatuses()
+        public Task<Result<List<DonationStatusDto>>> GetDonationStatuses(CancellationToken cancellationToken = default)
         {
             var list = new List<DonationStatusDto>
             {
@@ -781,21 +781,21 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return Task.FromResult(Result<List<DonationStatusDto>>.Success(list, "Donation statuses retrieved successfully."));
         }
 
-        public async Task<Result<DonationDto>> UpdateDonationStatus(int currentUserId, int donationId, UpdateDonationStatusRequestDto request)
+        public async Task<Result<DonationDto>> UpdateDonationStatus(int currentUserId, int donationId, UpdateDonationStatusRequestDto request, CancellationToken cancellationToken = default)
         {
             if (!request.Status.IsDefinedEnum())
             {
                 return Result<DonationDto>.Failure("Invalid donation status.");
             }
 
-            var donation = await _dbContext.DonorLists.FindAsync(donationId);
+            var donation = await _dbContext.DonorLists.FindAsync([donationId], cancellationToken);
             if (donation == null)
             {
                 return Result<DonationDto>.Failure("Donation not found.");
             }
 
-            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0);
-            if (!await IsSystemAdmin(currentUserId) && !await CanManageDonations(member) && !await CanScheduleDonations(member))
+            var member = await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken);
+            if (!await IsSystemAdmin(currentUserId, cancellationToken) && !await CanManageDonations(member, cancellationToken) && !await CanScheduleDonations(member, cancellationToken))
             {
                 return Result<DonationDto>.Failure("User is not authorized to update status of this donation.");
             }
@@ -824,14 +824,14 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 donation.Note = normalizedNote;
             }
 
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
-            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, request.Status, currentUserId));
+            await _publisher.Publish(new DonationStatusChangedEvent(donation.Id, donation.MonasterySpaceId ?? 0, donation.DonorId, request.Status, currentUserId), cancellationToken);
 
             return Result<DonationDto>.Success(MapDonation(donation), "Donation status updated successfully.");
         }
 
-        private async Task<string?> ValidateRecurringRequest(CreateRecurringDonationRequestDto request)
+        private async Task<string?> ValidateRecurringRequest(CreateRecurringDonationRequestDto request, CancellationToken cancellationToken)
         {
             if (!request.StartDate.Year.IsInInclusiveRange(2000, 2100))
                 return "Start date must be between 2000 and 2100.";
@@ -843,7 +843,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             if (!request.MonasterySpaceId.IsPositive())
                 return "Monastery space id is required.";
 
-            var monasteryExists = await _dbContext.MonasterySpaces.AnyAsync(x => x.Id == request.MonasterySpaceId && !x.IsDeleted);
+            var monasteryExists = await _dbContext.MonasterySpaces.AnyAsync(x => x.Id == request.MonasterySpaceId && !x.IsDeleted, cancellationToken);
             if (!monasteryExists)
                 return "Monastery not found.";
 
@@ -898,14 +898,14 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return null;
         }
 
-        private async Task<Result<DonationDto>?> ValidateDonationRequest(CreateDonationRequestDto request)
+        private async Task<Result<DonationDto>?> ValidateDonationRequest(CreateDonationRequestDto request, CancellationToken cancellationToken)
         {
             if (!request.MonasterySpaceId.IsPositive())
             {
                 return Result<DonationDto>.Failure("Monastery space id is required.");
             }
 
-            var monasteryExists = await _dbContext.MonasterySpaces.AnyAsync(x => x.Id == request.MonasterySpaceId && !x.IsDeleted);
+            var monasteryExists = await _dbContext.MonasterySpaces.AnyAsync(x => x.Id == request.MonasterySpaceId && !x.IsDeleted, cancellationToken);
             if (!monasteryExists)
             {
                 return Result<DonationDto>.Failure("Monastery not found.");
@@ -920,36 +920,36 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return null;
         }
 
-        private Task<bool> IsSystemAdmin(int userId) => _dbContext.Users.AnyAsync(u => u.Id == userId && u.IsDeleted == false && u.Role != null && !u.Role.IsDeleted && u.Role.Name == SystemRoles.Admin);
+        private Task<bool> IsSystemAdmin(int userId, CancellationToken cancellationToken) => _dbContext.Users.AnyAsync(u => u.Id == userId && u.IsDeleted == false && u.Role != null && !u.Role.IsDeleted && u.Role.Name == SystemRoles.Admin, cancellationToken);
 
-        private async Task<bool> CanViewDonation(int currentUserId, DonationEntity donation)
+        private async Task<bool> CanViewDonation(int currentUserId, DonationEntity donation, CancellationToken cancellationToken)
         {
-            if (donation.DonorId == currentUserId || await IsSystemAdmin(currentUserId))
+            if (donation.DonorId == currentUserId || await IsSystemAdmin(currentUserId, cancellationToken))
             {
                 return true;
             }
 
-            return await GetMember(currentUserId, donation.MonasterySpaceId ?? 0) != null;
+            return await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken) != null;
         }
 
-        private async Task<MonasteryMember?> GetMember(int userId, int monasterySpaceId)
+        private async Task<MonasteryMember?> GetMember(int userId, int monasterySpaceId, CancellationToken cancellationToken)
         {
             return await _dbContext.MonasteryMembers
-                .FirstOrDefaultAsync(x => x.UserId == userId && x.MonasterySpaceId == monasterySpaceId);
+                .FirstOrDefaultAsync(x => x.UserId == userId && x.MonasterySpaceId == monasterySpaceId, cancellationToken);
         }
 
-        private async Task<bool> CanManageDonations(MonasteryMember? member)
+        private async Task<bool> CanManageDonations(MonasteryMember? member, CancellationToken cancellationToken)
         {
-            return member is not null && (member.IsOwner == true || await HasRolePermission(member.SpaceRoleId, SpacePermissions.DonationReview));
+            return member is not null && (member.IsOwner == true || await HasRolePermission(member.SpaceRoleId, SpacePermissions.DonationReview, cancellationToken));
         }
 
-        private async Task<bool> CanScheduleDonations(MonasteryMember? member)
+        private async Task<bool> CanScheduleDonations(MonasteryMember? member, CancellationToken cancellationToken)
         {
-            return member is not null && (member.IsOwner == true || await HasRolePermission(member.SpaceRoleId, SpacePermissions.DonationSchedule));
+            return member is not null && (member.IsOwner == true || await HasRolePermission(member.SpaceRoleId, SpacePermissions.DonationSchedule, cancellationToken));
         }
 
-        private Task<bool> HasRolePermission(int spaceRoleId, string permission) => _dbContext.SpaceRolePermissions.AnyAsync(rp =>
-            rp.SpaceRoleId == spaceRoleId && !rp.IsDeleted && !rp.SpaceRole.IsDeleted && !rp.SpacePermission.IsDeleted && rp.SpacePermission.Name == permission);
+        private Task<bool> HasRolePermission(int spaceRoleId, string permission, CancellationToken cancellationToken) => _dbContext.SpaceRolePermissions.AnyAsync(rp =>
+            rp.SpaceRoleId == spaceRoleId && !rp.IsDeleted && !rp.SpaceRole.IsDeleted && !rp.SpacePermission.IsDeleted && rp.SpacePermission.Name == permission, cancellationToken);
 
         private static DonationDto MapDonation(DonationEntity donation)
         {

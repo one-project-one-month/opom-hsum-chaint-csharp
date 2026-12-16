@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Mail;
 using System.Net.Mime;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using HsumChaint.Domain.Configuration;
 using HsumChaint.Domain.Features.Auth.ServiceInterfaces;
@@ -27,7 +28,7 @@ namespace HsumChaint.Domain.Features.Auth.Services
         }
 
         #region Send OTP
-        public async Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null)
+        public async Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null, CancellationToken cancellationToken = default)
         {
             var subject = purpose switch
             {
@@ -68,7 +69,7 @@ namespace HsumChaint.Domain.Features.Auth.Services
                 client.Credentials = new NetworkCredential(_options.Username, _options.Password);
             }
 
-            await client.SendMailAsync(message);
+            await client.SendMailAsync(message, cancellationToken);
         }
         #endregion
     }

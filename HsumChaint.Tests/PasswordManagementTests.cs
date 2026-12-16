@@ -60,7 +60,7 @@ public class PasswordManagementTests
 
     private sealed class DefaultTestLoginModeService : HsumChaint.Domain.Features.Auth.ServiceInterfaces.ILoginModeService
     {
-        public Task<HsumChaint.Shared.Result<LoginMode>> GetActiveMode() =>
+        public Task<HsumChaint.Shared.Result<LoginMode>> GetActiveMode(CancellationToken cancellationToken = default) =>
             Task.FromResult(HsumChaint.Shared.Result<LoginMode>.Success(new LoginMode
             {
                 Code = LoginModeCodes.PhoneOrEmail,
@@ -68,10 +68,10 @@ public class PasswordManagementTests
                 RequireEmailVerification = true
             }));
 
-        public Task<HsumChaint.Shared.Result<System.Collections.Generic.IReadOnlyList<LoginModeDto>>> GetAllModes() =>
+        public Task<HsumChaint.Shared.Result<System.Collections.Generic.IReadOnlyList<LoginModeDto>>> GetAllModes(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<HsumChaint.Shared.Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request) =>
+        public Task<HsumChaint.Shared.Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 
@@ -561,7 +561,7 @@ public class PasswordManagementTests
 
     private sealed class TestEmailSender : HsumChaint.Domain.Features.Auth.ServiceInterfaces.IEmailSender
     {
-        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null) => Task.CompletedTask;
+        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class TestMediator : MediatR.IMediator

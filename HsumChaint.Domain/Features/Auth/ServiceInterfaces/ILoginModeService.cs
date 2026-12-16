@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using HsumChaint.Database.Models;
 using HsumChaint.Domain.Features.Auth.DTOs;
@@ -8,10 +9,10 @@ namespace HsumChaint.Domain.Features.Auth.ServiceInterfaces
 {
     public interface ILoginModeService
     {
-        Task<Result<LoginMode>> GetActiveMode();
+        Task<Result<LoginMode>> GetActiveMode(CancellationToken cancellationToken = default);
 
-        Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes();
+        Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes(CancellationToken cancellationToken = default);
 
-        Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request);
+        Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request, CancellationToken cancellationToken = default);
     }
 }

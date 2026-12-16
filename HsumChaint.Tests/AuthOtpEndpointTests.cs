@@ -84,18 +84,18 @@ public class AuthOtpEndpointTests
         var request = new PublicOtpRequestDto("register@example.com");
 
         authServiceMock
-            .Setup(s => s.RequestRegisterOtp(request))
+            .Setup(s => s.RequestRegisterOtp(request, It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedResponse);
 
         var controller = new AuthController(authServiceMock.Object, loginModeServiceMock.Object);
 
         // Act
-        var actionResult = await controller.RequestRegisterOtp(request);
+        var actionResult = await controller.RequestRegisterOtp(request, CancellationToken.None);
 
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(actionResult);
         Assert.Equal(expectedResponse, okResult.Value);
-        authServiceMock.Verify(s => s.RequestRegisterOtp(request), Times.Once);
+        authServiceMock.Verify(s => s.RequestRegisterOtp(request, CancellationToken.None), Times.Once);
     }
 
     [Fact]
@@ -108,18 +108,18 @@ public class AuthOtpEndpointTests
         var request = new PublicOtpRequestDto("forgot@example.com");
 
         authServiceMock
-            .Setup(s => s.ForgotPassword(request))
+            .Setup(s => s.ForgotPassword(request, It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedResponse);
 
         var controller = new AuthController(authServiceMock.Object, loginModeServiceMock.Object);
 
         // Act
-        var actionResult = await controller.ForgotPassword(request);
+        var actionResult = await controller.ForgotPassword(request, CancellationToken.None);
 
         // Assert
         var okResult = Assert.IsType<OkObjectResult>(actionResult);
         Assert.Equal(expectedResponse, okResult.Value);
-        authServiceMock.Verify(s => s.ForgotPassword(request), Times.Once);
+        authServiceMock.Verify(s => s.ForgotPassword(request, CancellationToken.None), Times.Once);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class AuthOtpEndpointTests
         var expectedResponse = Result<OtpResponseDto>.Success(new OtpResponseDto(DateTime.UtcNow.AddMinutes(5), 60), "OTP has been sent.");
 
         authServiceMock
-            .Setup(s => s.RequestChangePasswordOtp(42))
+            .Setup(s => s.RequestChangePasswordOtp(42, It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedResponse);
 
         var controller = new AuthController(authServiceMock.Object, loginModeServiceMock.Object)
@@ -143,23 +143,23 @@ public class AuthOtpEndpointTests
         };
 
         // Act (Unauthenticated)
-        var unauthorizedResult = await controller.RequestChangePasswordOtp();
+        var unauthorizedResult = await controller.RequestChangePasswordOtp(CancellationToken.None);
 
         // Assert (Unauthenticated)
         Assert.IsType<UnauthorizedResult>(unauthorizedResult);
-        authServiceMock.Verify(s => s.RequestChangePasswordOtp(It.IsAny<int>()), Times.Never);
+        authServiceMock.Verify(s => s.RequestChangePasswordOtp(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
 
         // Arrange (Authenticated)
         controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(
             new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "42")], "TestAuth"));
 
         // Act (Authenticated)
-        var okActionResult = await controller.RequestChangePasswordOtp();
+        var okActionResult = await controller.RequestChangePasswordOtp(CancellationToken.None);
 
         // Assert (Authenticated)
         var okResult = Assert.IsType<OkObjectResult>(okActionResult);
         Assert.Equal(expectedResponse, okResult.Value);
-        authServiceMock.Verify(s => s.RequestChangePasswordOtp(42), Times.Once);
+        authServiceMock.Verify(s => s.RequestChangePasswordOtp(42, CancellationToken.None), Times.Once);
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public class AuthOtpEndpointTests
     {
         public string? LastOtp { get; private set; }
 
-        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null)
+        public Task SendOtpAsync(string email, string otp, DateTime expiresAt, string? purpose = null, CancellationToken cancellationToken = default)
         {
             LastOtp = otp;
             return Task.CompletedTask;
@@ -366,7 +366,7 @@ public class AuthOtpEndpointTests
 
     private sealed class StubLoginModeService : ILoginModeService
     {
-        public Task<Result<LoginMode>> GetActiveMode() =>
+        public Task<Result<LoginMode>> GetActiveMode(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result<LoginMode>.Success(new LoginMode
             {
                 Code = LoginModeCodes.PhoneOrEmail,
@@ -374,8 +374,8 @@ public class AuthOtpEndpointTests
                 RequireEmailVerification = true
             }));
 
-        public Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes() => throw new NotSupportedException();
-        public Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<LoginModeDto>>> GetAllModes(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> UpdateActiveMode(int adminUserId, UpdateLoginModeRequestDto request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class NoOpMediator : IMediator

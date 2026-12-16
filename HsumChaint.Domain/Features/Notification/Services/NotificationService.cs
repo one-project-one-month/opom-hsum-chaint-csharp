@@ -23,11 +23,11 @@ public class NotificationService : INotificationService
     }
 
     /// <inheritdoc />
-    public async Task<Result<DeleteNotificationResponseDto>> DeleteNotification(DeleteNotificationRequestDto requestModel)
+    public async Task<Result<DeleteNotificationResponseDto>> DeleteNotification(DeleteNotificationRequestDto requestModel, CancellationToken cancellationToken = default)
     {
         try
         {
-            var notification = await _dbContext.Notifications.FindAsync(requestModel.NotificationId);
+            var notification = await _dbContext.Notifications.FindAsync([requestModel.NotificationId], cancellationToken);
 
             if (notification is null)
             {
@@ -47,22 +47,22 @@ public class NotificationService : INotificationService
             notification.IsDeleted = true;
 
             _dbContext.Notifications.Update(notification);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             return Result<DeleteNotificationResponseDto>.Success(MapDeleteResponse(notification), "Notification deleted successfully.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<DeleteNotificationResponseDto>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
     }
 
     /// <inheritdoc />
-    public async Task<Result<CreateNotificationResponseDto>> SendNotificationAndStore(CreateNotificationRequestDto requestModel)
+    public async Task<Result<CreateNotificationResponseDto>> SendNotificationAndStore(CreateNotificationRequestDto requestModel, CancellationToken cancellationToken = default)
     {
         try
         {
-            var user = await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == requestModel.UserId && x.IsDeleted == false);
+            var user = await _dbContext.Users.FirstOrDefaultAsync(x => x.Id == requestModel.UserId && x.IsDeleted == false, cancellationToken);
             if (user is null)
             {
                 return Result<CreateNotificationResponseDto>.Failure("User not found");
@@ -70,8 +70,8 @@ public class NotificationService : INotificationService
 
             var notification = MapToEntity(requestModel);
 
-            await _dbContext.Notifications.AddAsync(notification);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.Notifications.AddAsync(notification, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             var normalizedDeviceFcmToken = user.FcmToken.NormalizeOptionalString();
             if (normalizedDeviceFcmToken is not null)
@@ -87,29 +87,30 @@ public class NotificationService : INotificationService
                     normalizedDeviceFcmToken,
                     title,
                     requestModel.Message,
-                    payloadData);
+                    payloadData,
+                    cancellationToken);
 
                 if (sendResult == PushSendResult.InvalidToken)
                 {
                     user.FcmToken = null;
-                    await _dbContext.SaveChangesAsync();
+                    await _dbContext.SaveChangesAsync(cancellationToken);
                 }
             }
 
             return Result<CreateNotificationResponseDto>.Success(MapCreateResponse(notification), "Notification added successfully.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<CreateNotificationResponseDto>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }
     }
 
     /// <inheritdoc />
-    public async Task<Result<ReadNotificationResponseDto>> ReadNotification(ReadNotificationRequestDto requestModel)
+    public async Task<Result<ReadNotificationResponseDto>> ReadNotification(ReadNotificationRequestDto requestModel, CancellationToken cancellationToken = default)
     {
         try
         {
-            var notification = await _dbContext.Notifications.FindAsync(requestModel.NotificationId);
+            var notification = await _dbContext.Notifications.FindAsync([requestModel.NotificationId], cancellationToken);
 
             if (notification is null)
             {
@@ -129,11 +130,11 @@ public class NotificationService : INotificationService
             notification.IsRead = true;
 
             _dbContext.Notifications.Update(notification);
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
             return Result<ReadNotificationResponseDto>.Success(MapReadResponse(notification), "Notification marked as read successfully.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Result<ReadNotificationResponseDto>.Failure($"Application layer err: {ex.Message} {ex.InnerException}");
         }

@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using HsumChaint.API.Extensions;
 using HsumChaint.Domain.Features.Auth.DTOs;
@@ -35,9 +36,9 @@ public class AuthController : ControllerBase
     /// Requests a registration verification OTP for the specified public destination.
     /// </summary>
     [HttpPost("register/request-otp")]
-    public async Task<IActionResult> RequestRegisterOtp([FromBody] PublicOtpRequestDto request)
+    public async Task<IActionResult> RequestRegisterOtp([FromBody] PublicOtpRequestDto request, CancellationToken cancellationToken)
     {
-        var result = await _authService.RequestRegisterOtp(request);
+        var result = await _authService.RequestRegisterOtp(request, cancellationToken);
         return result.ToActionResult();
     }
 
@@ -45,9 +46,9 @@ public class AuthController : ControllerBase
     /// Registers a new monk account.
     /// </summary>
     [HttpPost("register/monk")]
-    public async Task<IActionResult> RegisterMonk([FromBody] RegisterMonkRequestDto reqModel)
+    public async Task<IActionResult> RegisterMonk([FromBody] RegisterMonkRequestDto reqModel, CancellationToken cancellationToken)
     {
-        var registerResponse = await _authService.RegisterMonk(reqModel);
+        var registerResponse = await _authService.RegisterMonk(reqModel, cancellationToken);
         return registerResponse.ToActionResult();
     }
 
@@ -55,9 +56,9 @@ public class AuthController : ControllerBase
     /// Registers a new donor account.
     /// </summary>
     [HttpPost("register/donor")]
-    public async Task<IActionResult> RegisterDonor([FromBody] RegisterDonorRequestDto reqModel)
+    public async Task<IActionResult> RegisterDonor([FromBody] RegisterDonorRequestDto reqModel, CancellationToken cancellationToken)
     {
-        var registerResponse = await _authService.RegisterDonor(reqModel);
+        var registerResponse = await _authService.RegisterDonor(reqModel, cancellationToken);
         return registerResponse.ToActionResult();
     }
 
@@ -69,9 +70,9 @@ public class AuthController : ControllerBase
     /// Returns the public configuration for the currently active login mode.
     /// </summary>
     [HttpGet("login-mode")]
-    public async Task<IActionResult> LoginMode()
+    public async Task<IActionResult> LoginMode(CancellationToken cancellationToken)
     {
-        var mode = await _loginModeService.GetActiveMode();
+        var mode = await _loginModeService.GetActiveMode(cancellationToken);
         if (mode.IsFailure || mode.Data is null)
         {
             return mode.ToActionResult();
@@ -91,9 +92,9 @@ public class AuthController : ControllerBase
     /// Authenticates a user and returns access and refresh tokens.
     /// </summary>
     [HttpPost("login")]
-    public async Task<IActionResult> Login(LoginRequestDto reqModel)
+    public async Task<IActionResult> Login(LoginRequestDto reqModel, CancellationToken cancellationToken)
     {
-        var loginResponse = await _authService.Login(reqModel);
+        var loginResponse = await _authService.Login(reqModel, cancellationToken);
         return loginResponse.ToActionResult();
     }
 
@@ -105,9 +106,9 @@ public class AuthController : ControllerBase
     /// Refreshes access and refresh tokens using a valid refresh token.
     /// </summary>
     [HttpPost("refresh-token")]
-    public async Task<IActionResult> RefreshToken(RefreshTokenRequestDto reqModel)
+    public async Task<IActionResult> RefreshToken(RefreshTokenRequestDto reqModel, CancellationToken cancellationToken)
     {
-        var refreshTokenResponse = await _authService.RefreshTokens(reqModel);
+        var refreshTokenResponse = await _authService.RefreshTokens(reqModel, cancellationToken);
         return refreshTokenResponse.ToActionResult();
     }
 
@@ -119,10 +120,10 @@ public class AuthController : ControllerBase
     /// Logs out the current user session and revokes active refresh tokens.
     /// </summary>
     [HttpPost("logout")]
-    public async Task<IActionResult> Logout([FromBody] LogoutRequestDto? request)
+    public async Task<IActionResult> Logout([FromBody] LogoutRequestDto? request, CancellationToken cancellationToken)
     {
         var userId = User.GetCurrentUserId();
-        var result = await _authService.Logout(userId, request?.RefreshToken);
+        var result = await _authService.Logout(userId, request?.RefreshToken, cancellationToken);
         return result.ToActionResult();
     }
 
@@ -134,9 +135,9 @@ public class AuthController : ControllerBase
     /// Requests a password-reset OTP for the specified public destination.
     /// </summary>
     [HttpPost("forgot-password")]
-    public async Task<IActionResult> ForgotPassword([FromBody] PublicOtpRequestDto request)
+    public async Task<IActionResult> ForgotPassword([FromBody] PublicOtpRequestDto request, CancellationToken cancellationToken)
     {
-        var result = await _authService.ForgotPassword(request);
+        var result = await _authService.ForgotPassword(request, cancellationToken);
         return result.ToActionResult();
     }
 
@@ -144,9 +145,9 @@ public class AuthController : ControllerBase
     /// Resets a user's password using a verified password-reset OTP.
     /// </summary>
     [HttpPost("reset-password")]
-    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequestDto request)
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequestDto request, CancellationToken cancellationToken)
     {
-        var result = await _authService.ResetPassword(request);
+        var result = await _authService.ResetPassword(request, cancellationToken);
         return result.ToActionResult();
     }
 
@@ -159,7 +160,7 @@ public class AuthController : ControllerBase
     /// </summary>
     [Authorize]
     [HttpPost("change-password/request-otp")]
-    public async Task<IActionResult> RequestChangePasswordOtp()
+    public async Task<IActionResult> RequestChangePasswordOtp(CancellationToken cancellationToken)
     {
         var userId = User.GetCurrentUserId();
         if (!userId.HasValue)
@@ -167,7 +168,7 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        var result = await _authService.RequestChangePasswordOtp(userId.Value);
+        var result = await _authService.RequestChangePasswordOtp(userId.Value, cancellationToken);
         return result.ToActionResult();
     }
 
@@ -176,7 +177,7 @@ public class AuthController : ControllerBase
     /// </summary>
     [Authorize]
     [HttpPost("change-password")]
-    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequestDto request)
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequestDto request, CancellationToken cancellationToken)
     {
         var userId = User.GetCurrentUserId();
         if (!userId.HasValue)
@@ -184,7 +185,7 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        var result = await _authService.ChangePassword(userId.Value, request);
+        var result = await _authService.ChangePassword(userId.Value, request, cancellationToken);
         return result.ToActionResult();
     }
 
