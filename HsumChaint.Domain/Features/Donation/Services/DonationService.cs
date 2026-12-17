@@ -899,7 +899,7 @@ namespace HsumChaint.Domain.Features.Donation.Services
             {
                 new() { Id = (int)DonationStatus.PendingReview, Name = nameof(DonationStatus.PendingReview), Label = "စောင့်ဆိုင်းဆဲ" },
                 new() { Id = (int)DonationStatus.Accepted, Name = nameof(DonationStatus.Accepted), Label = "လက်ခံပြီး" },
-                new() { Id = (int)DonationStatus.Scheduled, Name = nameof(DonationStatus.Scheduled), Label = "ဆွမ်းချိန် သတ်မှတ်ပြီး" },
+                new() { Id = (int)DonationStatus.Scheduled, Name = nameof(DonationStatus.Scheduled), Label = "အချိန်သတ်မှတ်ပြီး" },
                 new() { Id = (int)DonationStatus.Completed, Name = nameof(DonationStatus.Completed), Label = "ကပ်လှူပြီးစီး" },
                 new() { Id = (int)DonationStatus.Rejected, Name = nameof(DonationStatus.Rejected), Label = "လက်မခံနိုင်ပါ" },
                 new() { Id = (int)DonationStatus.Cancelled, Name = nameof(DonationStatus.Cancelled), Label = "ပယ်ဖျက်ပြီး" }

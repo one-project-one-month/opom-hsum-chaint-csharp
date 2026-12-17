@@ -14,6 +14,23 @@ namespace HsumChaint.Tests;
 public class DonationServiceTests
 {
     [Fact]
+    public async Task GetDonationStatuses_ReturnsExpectedScheduledLabel()
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        var service = new DonationService(db, Mock.Of<IPublisher>());
+
+        // Act
+        var result = await service.GetDonationStatuses();
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Data);
+        var scheduled = Assert.Single(result.Data, s => s.Id == (int)DonationStatus.Scheduled);
+        Assert.Equal("အချိန်သတ်မှတ်ပြီး", scheduled.Label);
+    }
+
+    [Fact]
     public async Task CustomRole_ReviewAndSchedulePermissions_AreIndependentAndScoped()
     {
         await using var db = CreateDbContext();
