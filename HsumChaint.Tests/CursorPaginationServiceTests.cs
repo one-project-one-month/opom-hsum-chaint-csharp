@@ -189,33 +189,67 @@ public class CursorPaginationServiceTests
         });
         Assert.True(first.IsSuccess);
         Assert.Equal(3, first.Data.Count);
-        Assert.Equal(new[] { 1, 2, 3 }, first.Data.Select(x => x.Id));
+        Assert.Equal(new[] { 8, 7, 6 }, first.Data.Select(x => x.Id));
         Assert.True(first.Pagination.HasNextPage);
-        Assert.Equal(3, first.Pagination.NextCursor);
+        Assert.Equal(6, first.Pagination.NextCursor);
 
         var second = await service.GetDonationsFeed(1, new DonationFeedQueryDto
-        {
-            LastId = 3,
-            PageSize = 3,
-            Status = DonationStatus.Accepted
-        });
-        Assert.True(second.IsSuccess);
-        Assert.Equal(3, second.Data.Count);
-        Assert.Equal(new[] { 4, 5, 6 }, second.Data.Select(x => x.Id));
-        Assert.True(second.Pagination.HasNextPage);
-        Assert.Equal(6, second.Pagination.NextCursor);
-
-        var third = await service.GetDonationsFeed(1, new DonationFeedQueryDto
         {
             LastId = 6,
             PageSize = 3,
             Status = DonationStatus.Accepted
         });
+        Assert.True(second.IsSuccess);
+        Assert.Equal(3, second.Data.Count);
+        Assert.Equal(new[] { 5, 4, 3 }, second.Data.Select(x => x.Id));
+        Assert.True(second.Pagination.HasNextPage);
+        Assert.Equal(3, second.Pagination.NextCursor);
+
+        var third = await service.GetDonationsFeed(1, new DonationFeedQueryDto
+        {
+            LastId = 3,
+            PageSize = 3,
+            Status = DonationStatus.Accepted
+        });
         Assert.True(third.IsSuccess);
         Assert.Equal(2, third.Data.Count);
-        Assert.Equal(new[] { 7, 8 }, third.Data.Select(x => x.Id));
+        Assert.Equal(new[] { 2, 1 }, third.Data.Select(x => x.Id));
         Assert.False(third.Pagination.HasNextPage);
         Assert.Null(third.Pagination.NextCursor);
+    }
+
+    [Fact]
+    public async Task DonationsFeed_WithoutMonasteryFilter_ReturnsMonkSpacesAndOwnDonations_AndDonorOnlyOwn()
+    {
+        // Arrange
+        await using var db = Context();
+        var monkRoleId = db.Roles.First(r => r.Name == SystemRoles.Monk).Id;
+        var donorRoleId = db.Roles.First(r => r.Name == SystemRoles.Donor).Id;
+        db.Users.AddRange(
+            new User { Id = 1, RoleId = monkRoleId, Name = "Monk", Password = "hash", IsDeleted = false },
+            new User { Id = 2, RoleId = donorRoleId, Name = "Donor", Password = "hash", IsDeleted = false });
+        db.MonasteryMembers.AddRange(
+            new MonasteryMember { Id = 1, UserId = 1, MonasterySpaceId = 10 },
+            new MonasteryMember { Id = 2, UserId = 1, MonasterySpaceId = 20 });
+        db.DonorLists.AddRange(
+            new DonorList { Id = 1, DonorId = 2, MonasterySpaceId = 10, StatusValue = DonationStatus.Accepted },
+            new DonorList { Id = 2, DonorId = 2, MonasterySpaceId = 20, StatusValue = DonationStatus.Accepted },
+            new DonorList { Id = 3, DonorId = 1, MonasterySpaceId = 30, StatusValue = DonationStatus.Accepted },
+            new DonorList { Id = 4, DonorId = 2, MonasterySpaceId = 30, StatusValue = DonationStatus.Accepted });
+        await db.SaveChangesAsync();
+
+        var service = new DonationService(db, Mock.Of<IPublisher>());
+
+        // Act
+        var monkFeed = await service.GetDonationsFeed(1, new DonationFeedQueryDto { PageSize = 10 });
+        var donorFeed = await service.GetDonationsFeed(2, new DonationFeedQueryDto { PageSize = 10 });
+
+        // Assert
+        Assert.True(monkFeed.IsSuccess);
+        Assert.Equal(new[] { 3, 2, 1 }, monkFeed.Data.Select(x => x.Id));
+
+        Assert.True(donorFeed.IsSuccess);
+        Assert.Equal(new[] { 4, 2, 1 }, donorFeed.Data.Select(x => x.Id));
     }
 
     [Fact]

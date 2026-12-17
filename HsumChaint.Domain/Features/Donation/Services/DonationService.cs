@@ -155,7 +155,20 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
             else
             {
-                if (!await IsSystemAdmin(currentUserId, cancellationToken)) donations = donations.Where(x => x.DonorId == currentUserId);
+                if (!await IsSystemAdmin(currentUserId, cancellationToken))
+                {
+                    if (await IsMonkUser(currentUserId, cancellationToken))
+                    {
+                        var memberSpaceIds = await GetMemberSpaceIds(currentUserId, cancellationToken);
+                        donations = donations.Where(x =>
+                            x.DonorId == currentUserId ||
+                            (x.MonasterySpaceId.HasValue && memberSpaceIds.Contains(x.MonasterySpaceId.Value)));
+                    }
+                    else
+                    {
+                        donations = donations.Where(x => x.DonorId == currentUserId);
+                    }
+                }
             }
 
             if (query.DonorId.HasValue)
@@ -219,7 +232,20 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
             else
             {
-                if (!await IsSystemAdmin(currentUserId, cancellationToken)) donations = donations.Where(x => x.DonorId == currentUserId);
+                if (!await IsSystemAdmin(currentUserId, cancellationToken))
+                {
+                    if (await IsMonkUser(currentUserId, cancellationToken))
+                    {
+                        var memberSpaceIds = await GetMemberSpaceIds(currentUserId, cancellationToken);
+                        donations = donations.Where(x =>
+                            x.DonorId == currentUserId ||
+                            (x.MonasterySpaceId.HasValue && memberSpaceIds.Contains(x.MonasterySpaceId.Value)));
+                    }
+                    else
+                    {
+                        donations = donations.Where(x => x.DonorId == currentUserId);
+                    }
+                }
             }
 
             if (query.DonorId.HasValue)
@@ -249,11 +275,11 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             if (query.LastId.HasValue && query.LastId.Value > 0)
             {
-                donations = donations.Where(x => x.Id > query.LastId.Value);
+                donations = donations.Where(x => x.Id < query.LastId.Value);
             }
 
             var donationEntities = await donations
-                .OrderBy(x => x.Id)
+                .OrderByDescending(x => x.Id)
                 .Take(pageSize + 1)
                 .ToListAsync(cancellationToken);
 
@@ -722,7 +748,19 @@ namespace HsumChaint.Domain.Features.Donation.Services
             }
             else
             {
-                if (!await IsSystemAdmin(currentUserId, cancellationToken)) donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
+                if (!await IsSystemAdmin(currentUserId, cancellationToken))
+                {
+                    if (await IsMonkUser(currentUserId, cancellationToken))
+                    {
+                        var memberSpaceIds = await GetMemberSpaceIds(currentUserId, cancellationToken);
+                        donationsQuery = donationsQuery.Where(x =>
+                            x.MonasterySpaceId.HasValue && memberSpaceIds.Contains(x.MonasterySpaceId.Value));
+                    }
+                    else
+                    {
+                        donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
+                    }
+                }
             }
 
             if (query.Status.HasValue)
@@ -739,12 +777,48 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 .OrderBy(x => x.PickupTime ?? x.CreatedAt)
                 .ToListAsync(cancellationToken);
 
+            var completedDonations = donations
+                .Where(x => x.StatusValue == DonationStatus.Completed)
+                .ToList();
+
+            var completedSpaceIds = completedDonations
+                .Where(x => x.MonasterySpaceId.HasValue)
+                .Select(x => x.MonasterySpaceId!.Value)
+                .Distinct()
+                .ToList();
+
+            var monasteryNames = completedSpaceIds.Count == 0
+                ? new Dictionary<int, string>()
+                : await _dbContext.MonasterySpaces
+                    .AsNoTracking()
+                    .Where(m => completedSpaceIds.Contains(m.Id))
+                    .ToDictionaryAsync(m => m.Id, m => m.MonasteryName ?? string.Empty, cancellationToken);
+
+            var monasteryBreakdown = completedDonations
+                .Where(x => x.MonasterySpaceId.HasValue)
+                .GroupBy(x => x.MonasterySpaceId!.Value)
+                .Select(g => new MonasteryDonationBreakdownDto
+                {
+                    MonasterySpaceId = g.Key,
+                    MonasteryName = monasteryNames.TryGetValue(g.Key, out var name) && !string.IsNullOrWhiteSpace(name)
+                        ? name
+                        : $"Monastery {g.Key}",
+                    CompletedDonationsCount = g.Count(),
+                    CompletedAmount = g.Sum(x => x.Amount ?? 0)
+                })
+                .OrderByDescending(x => x.CompletedAmount)
+                .ThenByDescending(x => x.CompletedDonationsCount)
+                .ThenBy(x => x.MonasteryName, StringComparer.Ordinal)
+                .ToList();
+
             var summary = new MonthlyDonationSummaryDto
             {
                 Year = query.Year,
                 Month = query.Month,
                 TotalDonationsCount = donations.Count,
-                TotalAmount = donations.Sum(x => x.Amount ?? 0)
+                CompletedDonationsCount = completedDonations.Count,
+                TotalAmount = completedDonations.Sum(x => x.Amount ?? 0),
+                MonasteryBreakdown = monasteryBreakdown
             };
 
             var groupedByDay = donations
@@ -766,13 +840,66 @@ namespace HsumChaint.Domain.Features.Donation.Services
             return Result<MonthlyDonationSummaryDto>.Success(summary, "Monthly calendar summary retrieved successfully.");
         }
 
+        /// <summary>Gets the nearest upcoming active donation for the current user or specified monastery space.</summary>
+        public async Task<Result<DonationDto?>> GetUpcomingDonation(int currentUserId, int? monasterySpaceId = null, CancellationToken cancellationToken = default)
+        {
+            var donationsQuery = _dbContext.DonorLists.AsNoTracking();
+
+            if (monasterySpaceId.HasValue)
+            {
+                if (!await _dbContext.MonasterySpaces.AnyAsync(m => m.Id == monasterySpaceId.Value && !m.IsDeleted, cancellationToken))
+                {
+                    return Result<DonationDto?>.Failure("Monastery not found.");
+                }
+                var member = await GetMember(currentUserId, monasterySpaceId.Value, cancellationToken);
+                if (member == null && !await IsSystemAdmin(currentUserId, cancellationToken))
+                {
+                    return Result<DonationDto?>.Failure("User is not a member of this monastery.");
+                }
+                donationsQuery = donationsQuery.Where(x => x.MonasterySpaceId == monasterySpaceId.Value);
+            }
+            else if (!await IsSystemAdmin(currentUserId, cancellationToken))
+            {
+                if (await IsMonkUser(currentUserId, cancellationToken))
+                {
+                    var memberSpaceIds = await GetMemberSpaceIds(currentUserId, cancellationToken);
+                    donationsQuery = donationsQuery.Where(x =>
+                        x.MonasterySpaceId.HasValue && memberSpaceIds.Contains(x.MonasterySpaceId.Value));
+                }
+                else
+                {
+                    donationsQuery = donationsQuery.Where(x => x.DonorId == currentUserId);
+                }
+            }
+
+            var now = DateTime.UtcNow;
+            var activeStatuses = new[]
+            {
+                DonationStatus.PendingReview,
+                DonationStatus.Accepted,
+                DonationStatus.Scheduled
+            };
+
+            var upcoming = await donationsQuery
+                .Where(x => activeStatuses.Contains(x.StatusValue))
+                .Where(x =>
+                    (x.PickupTime != null && x.PickupTime >= now) ||
+                    (x.PickupTime == null && x.DropoffTime != null && x.DropoffTime >= now))
+                .OrderBy(x => x.PickupTime ?? x.DropoffTime)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            return Result<DonationDto?>.Success(
+                upcoming is null ? null : MapDonation(upcoming),
+                upcoming is null ? "No upcoming donation found." : "Upcoming donation retrieved successfully.");
+        }
+
         public Task<Result<List<DonationStatusDto>>> GetDonationStatuses(CancellationToken cancellationToken = default)
         {
             var list = new List<DonationStatusDto>
             {
                 new() { Id = (int)DonationStatus.PendingReview, Name = nameof(DonationStatus.PendingReview), Label = "စောင့်ဆိုင်းဆဲ" },
                 new() { Id = (int)DonationStatus.Accepted, Name = nameof(DonationStatus.Accepted), Label = "လက်ခံပြီး" },
-                new() { Id = (int)DonationStatus.Scheduled, Name = nameof(DonationStatus.Scheduled), Label = "ဆွမ်းချိန် သတ်မှတ်ပြီး" },
+                new() { Id = (int)DonationStatus.Scheduled, Name = nameof(DonationStatus.Scheduled), Label = "အချိန်သတ်မှတ်ပြီး" },
                 new() { Id = (int)DonationStatus.Completed, Name = nameof(DonationStatus.Completed), Label = "ကပ်လှူပြီးစီး" },
                 new() { Id = (int)DonationStatus.Rejected, Name = nameof(DonationStatus.Rejected), Label = "လက်မခံနိုင်ပါ" },
                 new() { Id = (int)DonationStatus.Cancelled, Name = nameof(DonationStatus.Cancelled), Label = "ပယ်ဖျက်ပြီး" }
@@ -922,6 +1049,8 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
         private Task<bool> IsSystemAdmin(int userId, CancellationToken cancellationToken) => _dbContext.Users.AnyAsync(u => u.Id == userId && u.IsDeleted == false && u.Role != null && !u.Role.IsDeleted && u.Role.Name == SystemRoles.Admin, cancellationToken);
 
+        private Task<bool> IsMonkUser(int userId, CancellationToken cancellationToken) => _dbContext.Users.AnyAsync(u => u.Id == userId && u.IsDeleted == false && u.Role != null && !u.Role.IsDeleted && u.Role.Name == SystemRoles.Monk, cancellationToken);
+
         private async Task<bool> CanViewDonation(int currentUserId, DonationEntity donation, CancellationToken cancellationToken)
         {
             if (donation.DonorId == currentUserId || await IsSystemAdmin(currentUserId, cancellationToken))
@@ -931,6 +1060,13 @@ namespace HsumChaint.Domain.Features.Donation.Services
 
             return await GetMember(currentUserId, donation.MonasterySpaceId ?? 0, cancellationToken) != null;
         }
+
+        private async Task<List<int>> GetMemberSpaceIds(int userId, CancellationToken cancellationToken) =>
+            await _dbContext.MonasteryMembers
+                .AsNoTracking()
+                .Where(m => m.UserId == userId && m.MonasterySpaceId.HasValue)
+                .Select(m => m.MonasterySpaceId!.Value)
+                .ToListAsync(cancellationToken);
 
         private async Task<MonasteryMember?> GetMember(int userId, int monasterySpaceId, CancellationToken cancellationToken)
         {
