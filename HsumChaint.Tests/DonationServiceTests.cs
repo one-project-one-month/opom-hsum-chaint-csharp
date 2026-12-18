@@ -296,9 +296,17 @@ public class DonationServiceTests
         Assert.True(response.IsSuccess);
         Assert.Equal(6, response.Data!.Count);
         Assert.Equal("PendingReview", response.Data[0].Name);
-        Assert.Equal("စောင့်ဆိုင်းဆဲ", response.Data[0].Label);
+        Assert.Equal("လျှောက်ထားဆဲ", response.Data[0].Label);
+        Assert.Equal("Accepted", response.Data[1].Name);
+        Assert.Equal("လျှောက်ထားပြီး", response.Data[1].Label);
+        Assert.Equal("Scheduled", response.Data[2].Name);
+        Assert.Equal("အချိန်သတ်မှတ်ပြီး", response.Data[2].Label);
         Assert.Equal("Completed", response.Data[3].Name);
-        Assert.Equal("ကပ်လှူပြီးစီး", response.Data[3].Label);
+        Assert.Equal("လှူဒါန်းမှုပြီးစီး", response.Data[3].Label);
+        Assert.Equal("Rejected", response.Data[4].Name);
+        Assert.Equal("အလှူလက်မခံပါ", response.Data[4].Label);
+        Assert.Equal("Cancelled", response.Data[5].Name);
+        Assert.Equal("ရုပ်သိမ်းပြီး", response.Data[5].Label);
     }
 
     [Fact]
