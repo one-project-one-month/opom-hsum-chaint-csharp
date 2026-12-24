@@ -286,10 +286,10 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 if (pagination?.LastId.HasValue == true && pagination.LastId.Value > 0)
                 {
-                    query = query.Where(x => x.Id > pagination.LastId.Value);
+                    query = query.Where(x => x.Id < pagination.LastId.Value);
                 }
 
-                var items = await query.OrderBy(x => x.Id)
+                var items = await query.OrderByDescending(x => x.Id)
                     .Take(pageSize + 1)
                     .ToListAsync(cancellationToken);
 
