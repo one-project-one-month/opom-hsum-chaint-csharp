@@ -295,6 +295,23 @@ public sealed class NotificationHandlerTests
         Assert.Null((await dbContext.Users.FindAsync(2))?.FcmToken);
     }
 
+    /// <summary>Verifies pushes use high priority and the Android channel that shows pop-ups.</summary>
+    [Fact]
+    public void BuildMessage_UsesHighPriorityAndAlertsChannel()
+    {
+        // Arrange
+        var data = new Dictionary<string, string> { ["type"] = "System" };
+
+        // Act
+        var message = FirebaseNotificationProvider.BuildMessage("token", "ခေါင်းစဉ်", "စမ်းသပ်စာသား", data);
+
+        // Assert
+        Assert.Equal(FirebaseAdmin.Messaging.Priority.High, message.Android.Priority);
+        Assert.Equal("hsum_chaint_alerts", message.Android.Notification.ChannelId);
+        Assert.Equal("စမ်းသပ်စာသား", message.Notification.Body);
+        Assert.Same(data, message.Data);
+    }
+
     /// <summary>Verifies NotificationPublisher catches handler failures so remaining handlers still execute.</summary>
     [Fact]
     public async Task NotificationPublisher_IsolatesHandlerExceptions_AndRunsRemainingHandlers()

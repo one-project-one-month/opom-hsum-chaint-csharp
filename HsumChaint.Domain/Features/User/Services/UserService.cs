@@ -546,6 +546,34 @@ namespace HsumChaint.Domain.Features.User.Services
         }
         #endregion
 
+        #region PushToken
+        /// <inheritdoc />
+        public async Task<Result> SavePushToken(int userId, SavePushTokenRequestDto request, CancellationToken cancellationToken = default)
+        {
+            var token = request.Token.NormalizeOptionalString();
+            if (token is null || token.Length > SavePushTokenRequestDto.MaxTokenLength)
+            {
+                return Result.Failure($"Push token is required and must be {SavePushTokenRequestDto.MaxTokenLength} characters or fewer.");
+            }
+
+            var users = await _context.Users.Where(u => u.Id == userId || u.FcmToken == token).ToListAsync(cancellationToken);
+            var currentUser = users.FirstOrDefault(u => u.Id == userId && u.IsDeleted == false);
+            if (currentUser is null)
+            {
+                return Result.Failure("User not found.");
+            }
+
+            foreach (var previousUser in users.Where(u => u.Id != userId))
+            {
+                previousUser.FcmToken = null;
+            }
+
+            currentUser.FcmToken = token;
+            await _context.SaveChangesAsync(cancellationToken);
+            return Result.Success("Push token saved successfully.");
+        }
+        #endregion
+
         private static UserEntity MapToEntity(UserDto dto)
         {
             return new UserEntity
