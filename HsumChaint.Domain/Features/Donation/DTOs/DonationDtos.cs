@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using HsumChaint.Shared;
 using HsumChaint.Shared.CommonEnum;
 
@@ -34,10 +35,15 @@ namespace HsumChaint.Domain.Features.Donation.DTOs
         public decimal? Quantity { get; set; }
         public DonationStatus Status { get; set; }
         public int? ReviewerId { get; set; }
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? CreatedAt { get; set; }
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? ReviewedAt { get; set; }
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? PickupTime { get; set; }
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? DropoffTime { get; set; }
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? CompletedAt { get; set; }
     }
 

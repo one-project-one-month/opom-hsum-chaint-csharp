@@ -1,4 +1,6 @@
 using System;
+using System.Text.Json.Serialization;
+using HsumChaint.Shared;
 
 namespace HsumChaint.Domain.Features.Auth.DTOs
 {
@@ -79,6 +81,7 @@ namespace HsumChaint.Domain.Features.Auth.DTOs
 
     public class OtpResponseDto
     {
+        [JsonConverter(typeof(UtcDateTimeJsonConverter))]
         public DateTime ExpiresAt { get; set; }
 
         public int ResendAfterSeconds { get; set; }

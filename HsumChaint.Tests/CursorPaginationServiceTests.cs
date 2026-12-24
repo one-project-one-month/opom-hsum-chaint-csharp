@@ -284,7 +284,7 @@ public class CursorPaginationServiceTests
         });
         Assert.True(first.IsSuccess);
         Assert.Equal(3, first.Data.Count);
-        Assert.Equal(new[] { 1, 2, 3 }, first.Data.Select(x => x.Id));
+        Assert.Equal(new[] { 5, 4, 3 }, first.Data.Select(x => x.Id));
         Assert.True(first.Pagination.HasNextPage);
         Assert.Equal(3, first.Pagination.NextCursor);
 
@@ -295,7 +295,7 @@ public class CursorPaginationServiceTests
         });
         Assert.True(second.IsSuccess);
         Assert.Equal(2, second.Data.Count);
-        Assert.Equal(new[] { 4, 5 }, second.Data.Select(x => x.Id));
+        Assert.Equal(new[] { 2, 1 }, second.Data.Select(x => x.Id));
         Assert.False(second.Pagination.HasNextPage);
         Assert.Null(second.Pagination.NextCursor);
     }

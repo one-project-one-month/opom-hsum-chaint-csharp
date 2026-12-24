@@ -1,7 +1,9 @@
+using HsumChaint.Shared;
 using HsumChaint.Shared.CommonEnum;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace HsumChaint.Domain.Features.User.DTOs
 {
@@ -23,6 +25,7 @@ namespace HsumChaint.Domain.Features.User.DTOs
 
         public InvitationStatus Status { get; set; }
 
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? CreatedAt { get; set; }
     }
 }

@@ -6,6 +6,9 @@ namespace HsumChaint.Domain.Features.Notification.Providers;
 /// <summary>Firebase Admin SDK implementation of <see cref="IFirebaseNotificationProvider"/>.</summary>
 public sealed class FirebaseNotificationProvider : IFirebaseNotificationProvider
 {
+    /// <summary>High-importance channel created by the Android app (MainActivity.kt). Both sides must use the same ID.</summary>
+    public const string AndroidChannelId = "hsum_chaint_alerts";
+
     private readonly ILogger<FirebaseNotificationProvider> _logger;
 
     /// <summary>Initializes the Firebase notification provider.</summary>
@@ -29,18 +32,7 @@ public sealed class FirebaseNotificationProvider : IFirebaseNotificationProvider
             return PushSendResult.Failed;
         }
 
-        var message = new Message
-        {
-#pragma warning disable CS0618 // Existing clients persist legacy FCM registration tokens; migrate them to FIDs before changing this property.
-            Token = deviceToken,
-#pragma warning restore CS0618
-            Notification = new FirebaseAdmin.Messaging.Notification
-            {
-                Title = title,
-                Body = body
-            },
-            Data = data
-        };
+        var message = BuildMessage(deviceToken, title, body, data);
 
         try
         {
@@ -66,5 +58,27 @@ public sealed class FirebaseNotificationProvider : IFirebaseNotificationProvider
             _logger.LogWarning(ex, "Unexpected error while sending FCM push notification.");
             return PushSendResult.Failed;
         }
+    }
+
+    /// <summary>Builds a message that Android shows as a pop-up right away, even when the phone is idle.</summary>
+    public static Message BuildMessage(string deviceToken, string? title, string? body, IReadOnlyDictionary<string, string> data)
+    {
+        return new Message
+        {
+#pragma warning disable CS0618 // Existing clients persist legacy FCM registration tokens; migrate them to FIDs before changing this property.
+            Token = deviceToken,
+#pragma warning restore CS0618
+            Notification = new FirebaseAdmin.Messaging.Notification
+            {
+                Title = title,
+                Body = body
+            },
+            Data = data,
+            Android = new AndroidConfig
+            {
+                Priority = Priority.High,
+                Notification = new AndroidNotification { ChannelId = AndroidChannelId }
+            }
+        };
     }
 }

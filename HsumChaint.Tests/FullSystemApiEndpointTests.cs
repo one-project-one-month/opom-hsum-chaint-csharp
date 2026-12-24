@@ -564,6 +564,8 @@ public class FullSystemApiEndpointTests
             },
             bearerToken: donor.AccessToken);
 
+        await FullSystemApiHost.SendAsync(client, HttpMethod.Put, $"/api/v1/User/{host.DonorUserId}/push-token", new { Token = "test-phone-token" }, bearerToken: donor.AccessToken);
+
         await FullSystemApiHost.SendAsync(client, HttpMethod.Delete, $"/api/v1/User/{tempDonorId}", bearerToken: admin.AccessToken);
         await FullSystemApiHost.SendAsync(client, HttpMethod.Delete, $"/api/v1/admin/users/{tempMonkId}", bearerToken: admin.AccessToken);
     }

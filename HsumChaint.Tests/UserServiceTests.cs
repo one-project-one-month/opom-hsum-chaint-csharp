@@ -247,6 +247,77 @@ public class UserServiceTests
         Assert.IsType<BadRequestObjectResult>(result);
     }
 
+    [Fact]
+    public async Task SavePushToken_MovesTokenFromPreviousUserToCurrentUser()
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        db.Users.AddRange(CreateUser(10, "phone-token"), CreateUser(11, "old-token"), CreateUser(12, "other-token"));
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await new UserService(db).SavePushToken(11, new SavePushTokenRequestDto { Token = " phone-token " });
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.DoesNotContain("phone-token", result.Message);
+        var tokens = await db.Users.AsNoTracking().Where(u => u.Id >= 10 && u.Id <= 12).ToDictionaryAsync(u => u.Id, u => u.FcmToken);
+        Assert.Null(tokens[10]);
+        Assert.Equal("phone-token", tokens[11]);
+        Assert.Equal("other-token", tokens[12]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(256)]
+    public async Task SavePushToken_RejectsEmptyOrTooLongToken(int length)
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        db.Users.Add(CreateUser(10, "current-token"));
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await new UserService(db).SavePushToken(10, new SavePushTokenRequestDto { Token = new string('a', length) });
+
+        // Assert
+        Assert.False(result.IsSuccess);
+        Assert.Equal("current-token", (await db.Users.AsNoTracking().SingleAsync(u => u.Id == 10)).FcmToken);
+    }
+
+    [Fact]
+    public async Task SavePushToken_AllowsOwnIdOnly_EvenForAdmin()
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        db.Users.AddRange(CreateUser(10, null), CreateUser(11, null));
+        await db.SaveChangesAsync();
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "10"), new(ClaimTypes.Role, "Admin"), new("permission", Permissions.Users.Update) };
+        var controller = new UserController(new UserService(db))
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) }
+            }
+        };
+        var request = new SavePushTokenRequestDto { Token = "admin-phone" };
+
+        // Act
+        var otherUser = await controller.SavePushToken(11, request, CancellationToken.None);
+        var self = await controller.SavePushToken(10, request, CancellationToken.None);
+
+        // Assert
+        Assert.IsType<ForbidResult>(otherUser);
+        Assert.IsType<OkObjectResult>(self);
+        Assert.Null((await db.Users.AsNoTracking().SingleAsync(u => u.Id == 11)).FcmToken);
+        Assert.Equal("admin-phone", (await db.Users.AsNoTracking().SingleAsync(u => u.Id == 10)).FcmToken);
+    }
+
+    private static InfrastructureUser CreateUser(int id, string? fcmToken)
+    {
+        return new InfrastructureUser { Id = id, Name = $"User {id}", PhoneNumber = $"09{id}", Password = "pw", RoleId = 3, FcmToken = fcmToken, IsDeleted = false };
+    }
+
     private static AppDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

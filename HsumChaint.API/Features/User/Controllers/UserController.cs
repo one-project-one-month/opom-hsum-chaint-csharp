@@ -259,6 +259,23 @@ namespace HsumChaint.API.Features.User.Controllers
 
         #endregion
 
+        #region PushToken
+
+        /// <summary>Saves the push token of the signed-in user's phone. Nobody, including an admin, can save one for another user.</summary>
+        [HttpPut("{id}/push-token")]
+        public async Task<IActionResult> SavePushToken(int id, SavePushTokenRequestDto request, CancellationToken cancellationToken)
+        {
+            if (User.GetCurrentUserId() != id)
+            {
+                return Forbid();
+            }
+
+            var response = await _userService.SavePushToken(id, request, cancellationToken);
+            return response.ToActionResult();
+        }
+
+        #endregion
+
         private bool CanAccessUserResource(int targetUserId, string adminPermission = Permissions.Users.View)
         {
             var currentUserId = User.GetCurrentUserId();

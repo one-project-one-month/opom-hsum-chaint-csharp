@@ -286,10 +286,10 @@ namespace HsumChaint.Domain.Features.User.Services
 
                 if (pagination?.LastId.HasValue == true && pagination.LastId.Value > 0)
                 {
-                    query = query.Where(x => x.Id > pagination.LastId.Value);
+                    query = query.Where(x => x.Id < pagination.LastId.Value);
                 }
 
-                var items = await query.OrderBy(x => x.Id)
+                var items = await query.OrderByDescending(x => x.Id)
                     .Take(pageSize + 1)
                     .ToListAsync(cancellationToken);
 
@@ -543,6 +543,34 @@ namespace HsumChaint.Domain.Features.User.Services
             {
                 return Result<UserSettingDto>.Failure($"Application Layer Exception: {ex.Message}");
             }
+        }
+        #endregion
+
+        #region PushToken
+        /// <inheritdoc />
+        public async Task<Result> SavePushToken(int userId, SavePushTokenRequestDto request, CancellationToken cancellationToken = default)
+        {
+            var token = request.Token.NormalizeOptionalString();
+            if (token is null || token.Length > SavePushTokenRequestDto.MaxTokenLength)
+            {
+                return Result.Failure($"Push token is required and must be {SavePushTokenRequestDto.MaxTokenLength} characters or fewer.");
+            }
+
+            var users = await _context.Users.Where(u => u.Id == userId || u.FcmToken == token).ToListAsync(cancellationToken);
+            var currentUser = users.FirstOrDefault(u => u.Id == userId && u.IsDeleted == false);
+            if (currentUser is null)
+            {
+                return Result.Failure("User not found.");
+            }
+
+            foreach (var previousUser in users.Where(u => u.Id != userId))
+            {
+                previousUser.FcmToken = null;
+            }
+
+            currentUser.FcmToken = token;
+            await _context.SaveChangesAsync(cancellationToken);
+            return Result.Success("Push token saved successfully.");
         }
         #endregion
 

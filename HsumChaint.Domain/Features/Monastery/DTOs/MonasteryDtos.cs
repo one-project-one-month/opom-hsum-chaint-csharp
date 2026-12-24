@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using HsumChaint.Shared;
 using HsumChaint.Shared.CommonEnum;
 
@@ -63,6 +64,7 @@ namespace HsumChaint.Domain.Features.Monastery.DTOs
         public int SpaceRoleId { get; set; }
         public string? SpaceRoleName { get; set; }
         public InvitationStatus Status { get; set; }
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? CreatedAt { get; set; }
     }
 

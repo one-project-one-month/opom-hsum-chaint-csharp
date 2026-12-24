@@ -1,3 +1,4 @@
+using HsumChaint.Shared.Authorization;
 using HsumChaint.Shared.CommonEnum;
 
 namespace HsumChaint.Domain.Features.Notification;
@@ -57,10 +58,23 @@ public static class NotificationMessages
         return $"အလှူရှင် {donorName} က {spaceName} သို့ ဆွမ်းလှူဒါန်းမှုကို ပယ်ဖျက်လိုက်ပါသည်။";
     }
 
+    /// <summary>Returns the Burmese display name for a built-in space role, or the original name for custom roles.</summary>
+    public static string FormatSpaceRoleName(string? roleName)
+    {
+        return roleName switch
+        {
+            SpaceRoles.Owner => "ကျောင်းထိုင်",
+            SpaceRoles.Admin => "စီမံခန့်ခွဲသူ",
+            SpaceRoles.Editor => "အယ်ဒီတာ",
+            SpaceRoles.Viewer => "ကြည့်ရှုသူ",
+            _ => roleName ?? string.Empty
+        };
+    }
+
     /// <summary>Message for a new monastery space invitation.</summary>
     public static string InvitationSent(string spaceName, string roleName)
     {
-        return $"{spaceName} မှ {roleName} အဖြစ် ပါဝင်ရန် ဖိတ်ကြားထားပါသည်။";
+        return $"{spaceName} မှ {FormatSpaceRoleName(roleName)} အဖြစ် ပါဝင်ရန် ဖိတ်ကြားထားပါသည်။";
     }
 
     /// <summary>Message for an accepted or declined invitation sent to the inviter.</summary>
@@ -74,7 +88,7 @@ public static class NotificationMessages
     /// <summary>Message when a member's space role changes.</summary>
     public static string MemberRoleChanged(string spaceName, string roleName)
     {
-        return $"{spaceName} တွင် သင့်ရာထူးကို {roleName} အဖြစ် ပြောင်းလဲလိုက်ပါသည်။";
+        return $"{spaceName} တွင် သင့်ရာထူးကို {FormatSpaceRoleName(roleName)} အဖြစ် ပြောင်းလဲလိုက်ပါသည်။";
     }
 
     /// <summary>Message when a member is removed from a space.</summary>

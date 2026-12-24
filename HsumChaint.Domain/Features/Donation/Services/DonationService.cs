@@ -730,8 +730,10 @@ namespace HsumChaint.Domain.Features.Donation.Services
                 return Result<MonthlyDonationSummaryDto>.Failure("Invalid month.");
             }
 
-            var startOfMonth = new DateTime(query.Year, query.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-            var startOfNextMonth = startOfMonth.AddMonths(1);
+            var myanmarOffset = TimeSpan.FromHours(6.5);
+            var startOfMonthMyanmar = new DateTime(query.Year, query.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+            var startOfMonth = new DateTimeOffset(startOfMonthMyanmar, myanmarOffset).UtcDateTime;
+            var startOfNextMonth = new DateTimeOffset(startOfMonthMyanmar.AddMonths(1), myanmarOffset).UtcDateTime;
 
             var donationsQuery = _dbContext.DonorLists.AsNoTracking();
 
@@ -822,16 +824,15 @@ namespace HsumChaint.Domain.Features.Donation.Services
             };
 
             var groupedByDay = donations
-                .GroupBy(x => (x.PickupTime ?? x.CreatedAt ?? startOfMonth).Day)
+                .GroupBy(x => DateTime.SpecifyKind((x.PickupTime ?? x.CreatedAt ?? startOfMonth).Add(myanmarOffset), DateTimeKind.Unspecified).Date)
                 .OrderBy(g => g.Key);
 
             foreach (var group in groupedByDay)
             {
-                var dayDate = new DateTime(query.Year, query.Month, group.Key, 0, 0, 0, DateTimeKind.Utc);
                 summary.Days.Add(new DailyDonationSummaryDto
                 {
-                    Day = group.Key,
-                    Date = dayDate.ToString("yyyy-MM-dd"),
+                    Day = group.Key.Day,
+                    Date = group.Key.ToString("yyyy-MM-dd"),
                     DonationsCount = group.Count(),
                     Donations = group.Select(MapDonation).ToList()
                 });
@@ -898,9 +899,9 @@ namespace HsumChaint.Domain.Features.Donation.Services
             var list = new List<DonationStatusDto>
             {
                 new() { Id = (int)DonationStatus.PendingReview, Name = nameof(DonationStatus.PendingReview), Label = "လျှောက်ထားဆဲ" },
-                new() { Id = (int)DonationStatus.Accepted, Name = nameof(DonationStatus.Accepted), Label = "လျှောက်ထားပြီး" },
+                new() { Id = (int)DonationStatus.Accepted, Name = nameof(DonationStatus.Accepted), Label = "လက်ခံပြီး" },
                 new() { Id = (int)DonationStatus.Scheduled, Name = nameof(DonationStatus.Scheduled), Label = "အချိန်သတ်မှတ်ပြီး" },
-                new() { Id = (int)DonationStatus.Completed, Name = nameof(DonationStatus.Completed), Label = "လှူဒါန်းမှုပြီးစီး" },
+                new() { Id = (int)DonationStatus.Completed, Name = nameof(DonationStatus.Completed), Label = "ကပ်လှူပြီးစီး" },
                 new() { Id = (int)DonationStatus.Rejected, Name = nameof(DonationStatus.Rejected), Label = "အလှူလက်မခံပါ" },
                 new() { Id = (int)DonationStatus.Cancelled, Name = nameof(DonationStatus.Cancelled), Label = "ရုပ်သိမ်းပြီး" }
             };
