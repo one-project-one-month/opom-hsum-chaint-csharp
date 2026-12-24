@@ -403,11 +403,11 @@ public sealed class NotificationHandlerTests
         dbContext.MonasterySpaces.Add(new MonasterySpace { Id = 10, MonasteryName = "အောင်မြေကျောင်း", CreatedById = 1 });
         dbContext.MonasteryMembers.Add(new MonasteryMember { UserId = 1, MonasterySpaceId = 10, SpaceRoleId = SpaceRoles.OwnerId, IsOwner = true });
 
-        // Custom dropoff reminder at 21:00 MMT for Owner only.
+        // Custom dropoff reminder at 14:00 MMT for Owner only.
         dbContext.UserSettings.Add(new UserSetting
         {
             UserId = 1,
-            DropoffNotificationTime = new DateTime(2026, 1, 1, 21, 0, 0)
+            DropoffNotificationTime = new DateTime(2026, 1, 1, 14, 0, 0)
         });
 
         // Today's donation in MMT (2026-12-01 09:00 MMT = 2026-12-01 02:30 UTC).
@@ -424,9 +424,9 @@ public sealed class NotificationHandlerTests
         var provider = CreateSuccessfulPushProvider();
         var handler = new DonationReminderNotificationHandler(dbContext, new NotificationService(dbContext, provider.Object));
 
-        // 20:59..21:00 MMT on 2026-12-01 = 14:29..14:30 UTC.
-        var windowStartUtc = new DateTime(2026, 12, 1, 14, 29, 0, DateTimeKind.Utc);
-        var windowEndUtc = new DateTime(2026, 12, 1, 14, 30, 0, DateTimeKind.Utc);
+        // 13:59..14:00 MMT on 2026-12-01 = 07:29..07:30 UTC.
+        var windowStartUtc = new DateTime(2026, 12, 1, 7, 29, 0, DateTimeKind.Utc);
+        var windowEndUtc = new DateTime(2026, 12, 1, 7, 30, 0, DateTimeKind.Utc);
 
         // Act
         await handler.Handle(new DonationReminderDueEvent(windowStartUtc, windowEndUtc), CancellationToken.None);
