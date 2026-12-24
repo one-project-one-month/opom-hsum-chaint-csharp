@@ -1,8 +1,10 @@
+using HsumChaint.Shared;
 using HsumChaint.Shared.CommonEnum;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace HsumChaint.Domain.Features.User.DTOs
 {
@@ -18,6 +20,7 @@ namespace HsumChaint.Domain.Features.User.DTOs
 
         public bool? IsRead { get; set; }
 
+        [JsonConverter(typeof(UtcNullableDateTimeJsonConverter))]
         public DateTime? CreatedAt { get; set; }
     }
 }
