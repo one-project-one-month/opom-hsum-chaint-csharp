@@ -506,6 +506,71 @@ public class NewFeaturesTests
     }
 
     [Fact]
+    public async Task GetMonthlyCalendar_GroupsEarlyMorningMyanmarTimeOnSameMyanmarDay()
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        db.Users.Add(new User { Id = 1, Name = "Monk Owner", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false });
+        db.MonasterySpaces.Add(new MonasterySpace { Id = 501, MonasteryName = "Space 501", CreatedById = 1 });
+        db.MonasteryMembers.Add(new MonasteryMember { UserId = 1, MonasterySpaceId = 501, SpaceRoleId = SpaceRoles.OwnerId, IsOwner = true });
+        db.DonorLists.Add(new DonorList
+        {
+            Id = 1,
+            MonasterySpaceId = 501,
+            DonorName = "Early Donor",
+            DonationType = "Food",
+            PickupTime = new DateTime(2026, 11, 4, 22, 30, 0, DateTimeKind.Utc),
+            StatusValue = DonationStatus.Scheduled
+        });
+        await db.SaveChangesAsync();
+        var service = new DonationService(db, Mock.Of<IPublisher>());
+
+        // Act
+        var result = await service.GetMonthlyCalendar(1, new MonthlyCalendarQueryDto { MonasterySpaceId = 501, Year = 2026, Month = 11 });
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        var day = Assert.Single(result.Data!.Days);
+        Assert.Equal(5, day.Day);
+        Assert.Equal("2026-11-05", day.Date);
+    }
+
+    [Fact]
+    public async Task GetMonthlyCalendar_EarlyMorningOnFirstBelongsToNewMonth()
+    {
+        // Arrange
+        await using var db = CreateDbContext();
+        db.Users.Add(new User { Id = 1, Name = "Monk Owner", PhoneNumber = "091", Password = "pw", RoleId = 2, IsDeleted = false });
+        db.MonasterySpaces.Add(new MonasterySpace { Id = 502, MonasteryName = "Space 502", CreatedById = 1 });
+        db.MonasteryMembers.Add(new MonasteryMember { UserId = 1, MonasterySpaceId = 502, SpaceRoleId = SpaceRoles.OwnerId, IsOwner = true });
+        db.DonorLists.Add(new DonorList
+        {
+            Id = 1,
+            MonasterySpaceId = 502,
+            DonorName = "First Day Donor",
+            DonationType = "Food",
+            PickupTime = new DateTime(2026, 11, 30, 22, 30, 0, DateTimeKind.Utc),
+            StatusValue = DonationStatus.Accepted
+        });
+        await db.SaveChangesAsync();
+        var service = new DonationService(db, Mock.Of<IPublisher>());
+
+        // Act
+        var november = await service.GetMonthlyCalendar(1, new MonthlyCalendarQueryDto { MonasterySpaceId = 502, Year = 2026, Month = 11 });
+        var december = await service.GetMonthlyCalendar(1, new MonthlyCalendarQueryDto { MonasterySpaceId = 502, Year = 2026, Month = 12 });
+
+        // Assert
+        Assert.True(november.IsSuccess);
+        Assert.Equal(0, november.Data!.TotalDonationsCount);
+        Assert.Empty(november.Data.Days);
+        Assert.True(december.IsSuccess);
+        Assert.Equal(1, december.Data!.TotalDonationsCount);
+        var day = Assert.Single(december.Data.Days);
+        Assert.Equal(1, day.Day);
+        Assert.Equal("2026-12-01", day.Date);
+    }
+
+    [Fact]
     public async Task GetDonations_OrdersAscendingByDefault()
     {
         await using var db = CreateDbContext();
